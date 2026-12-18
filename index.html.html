@@ -1,0 +1,2952 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <title>ระบบตรวจข้อสอบปรนัยอัจฉริยะ (Smart AI OMR Grader)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Sarabun', 'sans-serif'],
+          },
+          colors: {
+            navy: {
+              50: '#f0f4f8',
+              100: '#d9e2ec',
+              200: '#bcccdc',
+              300: '#9fb3c8',
+              400: '#829ab1',
+              500: '#627d98',
+              600: '#486581',
+              700: '#334e68',
+              800: '#243b53',
+              900: '#1e3a5f',
+              950: '#10233c',
+            },
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      font-family: 'Sarabun', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .omr-bubble {
+      width: 2.4rem;
+      height: 2.4rem;
+      border-radius: 9999px;
+      border: 2px solid #1e3a5f;
+      background-color: #ffffff;
+      color: #10233c;
+      font-weight: 800;
+      font-size: 0.95rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.1s ease, background-color 0.12s ease, border-color 0.12s ease;
+      cursor: pointer;
+      user-select: none;
+    }
+    .omr-bubble:active {
+      transform: scale(0.92);
+    }
+    .omr-bubble.is-key {
+      background-color: #1e3a5f;
+      border-color: #1e3a5f;
+      color: #ffffff;
+      box-shadow: 0 2px 6px rgba(30, 58, 95, 0.25);
+    }
+    .omr-bubble.is-correct {
+      background-color: #059669;
+      border-color: #059669;
+      color: #ffffff;
+    }
+    .omr-bubble.is-wrong {
+      background-color: #dc2626;
+      border-color: #dc2626;
+      color: #ffffff;
+    }
+    .omr-bubble.is-expected {
+      border-color: #059669;
+      border-style: dashed;
+      background-color: #ecfdf5;
+      color: #047857;
+    }
+
+    @keyframes scanSweep {
+      0%, 100% { transform: translateY(0%); opacity: 0.9; }
+      50% { transform: translateY(100%); opacity: 0.35; }
+    }
+    .scan-laser {
+      animation: scanSweep 1.7s ease-in-out infinite;
+    }
+
+    @media print {
+      body * { visibility: hidden; }
+      #print-stage, #print-stage * { visibility: visible; }
+      #print-stage {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        background: #ffffff !important;
+      }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body class="bg-navy-50 text-navy-950 min-h-screen flex flex-col">
+
+  <!-- ===================================================================== -->
+  <!-- 1. หน้าเข้าสู่ระบบทันที (0-Second Instant Login Screen)                 -->
+  <!-- ===================================================================== -->
+  <div id="login-screen" class="min-h-screen bg-gradient-to-br from-navy-950 via-navy-900 to-navy-800 flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-navy-200 overflow-hidden">
+      <div class="bg-navy-900 px-6 py-7 text-center text-white">
+        <div class="w-16 h-16 rounded-2xl bg-navy-950/60 border border-white/20 flex items-center justify-center mx-auto mb-3 shadow-md">
+          <svg class="w-9 h-9 text-amber-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+          </svg>
+        </div>
+        <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight">ระบบตรวจข้อสอบปรนัยอัจฉริยะ</h1>
+        <p class="text-xs sm:text-sm text-navy-200 mt-1">Smart AI OMR Grader & Answer Sheet Studio</p>
+      </div>
+
+      <form onsubmit="handleLogin(event)" class="p-6 sm:p-7 space-y-4">
+        <div id="login-err-msg" class="hidden rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-bold text-rose-700">
+          ชื่อผู้ใช้งานหรือรหัสผ่านไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง
+        </div>
+
+        <div>
+          <label class="block text-xs font-extrabold text-navy-900 mb-1.5">ชื่อผู้ใช้งาน (Username)</label>
+          <input
+            id="login-username"
+            type="text"
+            required
+            autocomplete="username"
+            placeholder="กรอก Username..."
+            class="w-full px-4 py-3 rounded-xl border-2 border-navy-200 bg-navy-50/40 text-sm font-bold text-navy-950 focus:outline-none focus:border-navy-900 focus:bg-white transition"
+          />
+        </div>
+
+        <div>
+          <label class="block text-xs font-extrabold text-navy-900 mb-1.5">รหัสผ่าน (Password)</label>
+          <div class="relative">
+            <input
+              id="login-password"
+              type="password"
+              required
+              autocomplete="current-password"
+              placeholder="กรอกรหัสผ่าน..."
+              class="w-full px-4 py-3 pr-16 rounded-xl border-2 border-navy-200 bg-navy-50/40 text-sm font-bold text-navy-950 focus:outline-none focus:border-navy-900 focus:bg-white transition"
+            />
+            <button
+              type="button"
+              id="btn-show-pwd"
+              onclick="togglePasswordVisibility()"
+              class="absolute right-2.5 top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-lg text-xs font-bold text-navy-700 hover:bg-navy-100 cursor-pointer"
+            >
+              แสดง
+            </button>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between pt-0.5">
+          <label class="inline-flex items-center gap-2 text-xs font-bold text-navy-800 cursor-pointer">
+            <input id="login-remember" type="checkbox" checked class="w-4 h-4 rounded border-navy-300 text-navy-900" />
+            <span>จดจำการเข้าสู่ระบบในเครื่องนี้</span>
+          </label>
+          <button
+            type="button"
+            onclick="fillDefaultLogin()"
+            class="text-xs font-bold text-navy-700 hover:text-navy-950 underline cursor-pointer"
+          >
+            กรอกบัญชี Teeridsara
+          </button>
+        </div>
+
+        <button
+          type="submit"
+          class="w-full py-3.5 px-4 rounded-2xl bg-navy-900 hover:bg-navy-800 active:scale-[0.99] text-white font-extrabold text-base shadow-lg transition flex items-center justify-center gap-2 cursor-pointer"
+        >
+          <span>เข้าสู่ระบบ</span>
+          <span>→</span>
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 2. หน้าหลักของระบบ (Authenticated Main Workspace)                     -->
+  <!-- ===================================================================== -->
+  <div id="app-workspace" class="hidden min-h-screen flex-col">
+
+    <!-- แถบส่วนหัว (Header) -->
+    <header class="bg-navy-900 text-white shadow-md sticky top-0 z-30 border-b border-navy-800 no-print">
+      <div class="max-w-6xl mx-auto px-3 sm:px-6 py-3 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-10 h-10 rounded-xl bg-navy-950/70 border border-white/15 flex items-center justify-center shrink-0">
+            <svg class="w-6 h-6 text-amber-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <h1 class="text-sm sm:text-lg font-extrabold tracking-tight truncate">Smart AI OMR Grader</h1>
+              <span id="badge-username" class="px-2 py-0.5 text-[11px] font-bold rounded-full bg-white/15 text-amber-200 shrink-0">
+                👤 Teeridsara
+              </span>
+            </div>
+            <p id="header-subtitle" class="text-[11px] sm:text-xs text-navy-200 truncate">10 ข้อ (ก-ง) • เต็ม 10 คะแนน • ตรวจแล้ว 0 คน</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <!-- แท็บเมนูบน Desktop -->
+          <nav class="hidden lg:flex items-center bg-navy-950/70 p-1 rounded-xl border border-navy-800 gap-1">
+            <button type="button" onclick="switchTab('scan')" id="dtab-scan" class="px-3.5 py-2 rounded-lg text-sm font-bold transition bg-white text-navy-950 shadow-xs cursor-pointer">
+              📷 ถ่ายรูปตรวจ
+            </button>
+            <button type="button" onclick="switchTab('config')" id="dtab-config" class="px-3.5 py-2 rounded-lg text-sm font-bold transition text-navy-200 hover:text-white cursor-pointer">
+              ⚙️ ตั้งค่าข้อ & เฉลย
+            </button>
+            <button type="button" onclick="switchTab('sheet')" id="dtab-sheet" class="px-3.5 py-2 rounded-lg text-sm font-bold transition text-navy-200 hover:text-white cursor-pointer">
+              📄 กระดาษคำตอบ & ตัวอย่าง
+            </button>
+            <button type="button" onclick="switchTab('scores')" id="dtab-scores" class="px-3.5 py-2 rounded-lg text-sm font-bold transition text-navy-200 hover:text-white cursor-pointer">
+              📊 คลังคะแนน (<span id="dtab-score-count">0</span>)
+            </button>
+          </nav>
+
+          <button
+            type="button"
+            onclick="handleLogout()"
+            class="px-3 py-2 rounded-xl bg-navy-950/70 hover:bg-rose-800 border border-navy-700 text-xs font-bold text-navy-100 hover:text-white transition shrink-0 cursor-pointer"
+          >
+            ออกจากระบบ
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- กล่องแจ้งเตือน Toast -->
+    <div id="toast-box" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md pointer-events-none hidden no-print">
+      <div id="toast-inner" class="pointer-events-auto rounded-2xl px-4 py-3 shadow-xl border text-sm font-bold flex items-center justify-between gap-3 backdrop-blur-md">
+        <span id="toast-text"></span>
+        <button type="button" onclick="hideToast()" class="text-xs opacity-80 hover:opacity-100 px-2 py-0.5 rounded-lg bg-black/15 cursor-pointer">ปิด</button>
+      </div>
+    </div>
+
+    <!-- เนื้อหาหลัก -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 pt-4 pb-24 lg:pb-10 space-y-4">
+
+      <!-- =================================================================== -->
+      <!-- แถบเลือกงาน / จัดการชุดข้อสอบ (Persistent Assignment Selector Bar)   -->
+      <!-- =================================================================== -->
+      <section class="bg-white rounded-2xl border border-navy-200 shadow-xs p-3.5 sm:p-4 no-print">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div class="flex-1 min-w-0 space-y-1">
+            <div class="flex items-center justify-between gap-2">
+              <label for="select-assignment" class="text-xs font-extrabold text-navy-900 flex items-center gap-1.5">
+                <span>📁 เลือกงาน / ชุดข้อสอบที่บันทึกไว้:</span>
+              </label>
+              <span id="autosave-pill" class="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-extrabold">
+                ✓ บันทึกอัตโนมัติแล้ว
+              </span>
+            </div>
+            <select
+              id="select-assignment"
+              onchange="switchAssignment(this.value)"
+              class="w-full px-3.5 py-2.5 rounded-xl border-2 border-navy-200 bg-navy-50/50 text-sm font-extrabold text-navy-950 focus:outline-none focus:border-navy-900 focus:bg-white transition cursor-pointer"
+            ></select>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0 lg:pt-5">
+            <button
+              type="button"
+              onclick="openAssignmentModal('create')"
+              class="px-3 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-extrabold transition cursor-pointer"
+            >
+              + สร้างงานใหม่
+            </button>
+            <button
+              type="button"
+              onclick="duplicateCurrentAssignment()"
+              class="px-3 py-2 rounded-xl bg-navy-100 hover:bg-navy-200 text-navy-900 text-xs font-bold transition cursor-pointer"
+            >
+              📋 คัดลอกงาน
+            </button>
+            <button
+              type="button"
+              onclick="openAssignmentModal('rename')"
+              class="px-3 py-2 rounded-xl bg-navy-100 hover:bg-navy-200 text-navy-900 text-xs font-bold transition cursor-pointer"
+            >
+              ✏️ เปลี่ยนชื่อ
+            </button>
+            <button
+              type="button"
+              onclick="deleteCurrentAssignment()"
+              class="px-3 py-2 rounded-xl border border-rose-200 hover:bg-rose-50 text-rose-700 text-xs font-bold transition cursor-pointer"
+            >
+              🗑️ ลบงาน
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- แท็บ 1: ถ่ายรูปตรวจข้อสอบ (AI Camera OMR Scanner + API Key Panel)   -->
+      <!-- =================================================================== -->
+      <section id="view-scan" class="space-y-4">
+
+        <!-- แผงตั้งค่า Gemini API Key (สำหรับเปิดกล้องตรวจบนเว็บจริง GitHub / Netlify) -->
+        <div class="bg-white rounded-2xl border border-navy-200 shadow-xs overflow-hidden">
+          <div class="px-4 py-3 bg-navy-50/80 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span id="api-key-status-dot" class="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0"></span>
+              <span id="api-key-status-text" class="text-xs sm:text-sm font-extrabold text-navy-900 truncate">
+                ตั้งค่า Gemini API Key (จำเป็นเมื่ออัปโหลดขึ้นเว็บนอกเพื่อใช้กล้องสแกน)
+              </span>
+            </div>
+            <button
+              type="button"
+              id="btn-toggle-api-panel"
+              onclick="toggleApiKeyPanel()"
+              class="px-3 py-1.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold transition shrink-0 cursor-pointer"
+            >
+              🔑 ตั้งค่า Gemini API Key
+            </button>
+          </div>
+
+          <div id="api-key-panel-body" class="p-4 border-t border-navy-100 space-y-3 bg-white">
+            <div class="text-xs text-navy-700 leading-relaxed bg-navy-50 p-3 rounded-xl border border-navy-100">
+              <strong>วิธีขอรับ Gemini API Key ฟรี (ทำครั้งเดียว เครื่องจะจำค่าไว้ถาวร):</strong>
+              1. เข้าเว็บ <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="underline font-bold text-navy-900">aistudio.google.com/apikey</a> แล้วล็อกอินบัญชี Google
+              2. กด <strong>Create API key</strong> แล้วคัดลอกรหัสที่ขึ้นต้นด้วย <code class="bg-white px-1 py-0.5 rounded border border-navy-200">AIzaSy...</code> มาวางด้านล่าง
+            </div>
+
+            <div class="flex flex-col sm:flex-row gap-2">
+              <div class="relative flex-1">
+                <input
+                  id="inp-gemini-api-key"
+                  type="password"
+                  placeholder="วางรหัส Gemini API Key ที่นี่ (AIzaSy...)"
+                  class="w-full px-3.5 py-2.5 pr-16 rounded-xl border-2 border-navy-200 text-xs sm:text-sm font-bold text-navy-950 focus:outline-none focus:border-navy-900"
+                />
+                <button
+                  type="button"
+                  id="btn-reveal-api-key"
+                  onclick="toggleApiKeyReveal()"
+                  class="absolute right-2.5 top-1/2 -translate-y-1/2 px-2 py-1 rounded-lg text-xs font-bold text-navy-600 hover:bg-navy-100 cursor-pointer"
+                >
+                  แสดง
+                </button>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onclick="saveGeminiApiKey()"
+                  class="px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs sm:text-sm font-extrabold transition cursor-pointer"
+                >
+                  💾 บันทึก API Key
+                </button>
+                <button
+                  type="button"
+                  onclick="testGeminiApiKey()"
+                  class="px-3.5 py-2.5 rounded-xl bg-navy-100 hover:bg-navy-200 text-navy-900 text-xs sm:text-sm font-bold transition cursor-pointer"
+                >
+                  🧪 ทดสอบคีย์
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- การ์ดสแกนตรวจข้อสอบ -->
+        <div class="bg-white rounded-3xl border border-navy-200 shadow-sm overflow-hidden">
+          <div class="bg-gradient-to-r from-navy-950 via-navy-900 to-navy-800 p-5 sm:p-6 text-white">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-amber-200 text-xs font-bold">
+                ✨ AI Vision OMR • อ่านทั้งเลขที่แบบฝนและคำตอบอัตโนมัติ
+              </span>
+              <button type="button" onclick="switchTab('config')" class="text-xs font-bold text-amber-200 hover:underline cursor-pointer">
+                แก้ไขจำนวนข้อ / เฉลย →
+              </button>
+            </div>
+
+            <h2 id="scan-exam-title" class="text-lg sm:text-xl font-extrabold text-white">งานที่ 1: แบบทดสอบท้ายบทที่ 2 เรื่อง วงกลม</h2>
+            <p id="scan-exam-meta" class="text-xs sm:text-sm text-navy-200 mt-0.5">จำนวน 10 ข้อ • ตัวเลือก ก ข ค ง • คะแนนเต็ม 10 คะแนน</p>
+
+            <!-- แถบเลือกชั้น/ห้องที่กำลังตรวจ -->
+            <div class="mt-4 p-3 rounded-2xl bg-navy-950/60 border border-navy-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs font-extrabold text-amber-200">🏫 ชั้น/ห้องที่กำลังตรวจ:</span>
+                <select
+                  id="sel-target-grade"
+                  onchange="onTargetClassUpdated()"
+                  class="px-2.5 py-1.5 rounded-xl bg-navy-900 border border-navy-600 text-xs sm:text-sm font-bold text-white focus:outline-none focus:border-amber-300"
+                >
+                  <option value="">อ่านอัตโนมัติจากกระดาษ</option>
+                  <option value="ม.1">ชั้น ม.1</option>
+                  <option value="ม.2">ชั้น ม.2</option>
+                  <option value="ม.3">ชั้น ม.3</option>
+                  <option value="ม.4">ชั้น ม.4</option>
+                  <option value="ม.5">ชั้น ม.5</option>
+                  <option value="ม.6">ชั้น ม.6</option>
+                </select>
+                <input
+                  id="inp-target-room"
+                  type="text"
+                  oninput="onTargetClassUpdated()"
+                  placeholder="ห้อง เช่น ม.3/3"
+                  class="w-32 px-2.5 py-1.5 rounded-xl bg-navy-900 border border-navy-600 text-xs sm:text-sm font-bold text-white placeholder:text-navy-400 focus:outline-none focus:border-amber-300"
+                />
+              </div>
+              <span class="text-[11px] text-navy-300">จำค่าชั้นเรียนไว้ให้จนกว่าจะเปลี่ยน</span>
+            </div>
+
+            <!-- ปุ่มเปิดกล้องและอัปโหลด -->
+            <input id="cam-file-input" type="file" accept="image/*" capture="environment" class="hidden" onchange="onPhotoSelected(event)" />
+            <input id="gal-file-input" type="file" accept="image/*" class="hidden" onchange="onPhotoSelected(event)" />
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4">
+              <button
+                type="button"
+                onclick="document.getElementById('cam-file-input').click()"
+                class="sm:col-span-2 py-4 px-5 rounded-2xl bg-amber-400 hover:bg-amber-300 active:scale-[0.99] text-navy-950 font-extrabold text-base sm:text-lg shadow-lg flex items-center justify-center gap-2.5 transition cursor-pointer"
+              >
+                <svg class="w-7 h-7 shrink-0" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+                <span>เปิดกล้องถ่ายรูปตรวจทันที</span>
+              </button>
+
+              <button
+                type="button"
+                onclick="document.getElementById('gal-file-input').click()"
+                class="py-3.5 px-4 rounded-2xl bg-navy-800 hover:bg-navy-700 active:scale-[0.99] text-white border border-navy-600 font-bold text-sm sm:text-base flex items-center justify-center gap-2 transition cursor-pointer"
+              >
+                <span>🖼️ เลือกรูปจากเครื่อง</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="p-4 sm:p-6">
+            <!-- สถานะรอรูปถ่าย -->
+            <div id="scan-empty-state" class="border-2 border-dashed border-navy-200 rounded-2xl p-6 text-center bg-navy-50/50 space-y-3">
+              <div class="w-14 h-14 rounded-2xl bg-navy-100 text-navy-900 mx-auto flex items-center justify-center">
+                <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                </svg>
+              </div>
+              <h3 class="font-extrabold text-navy-950 text-base">พร้อมสแกนกระดาษคำตอบนักเรียน</h3>
+              <p class="text-xs sm:text-sm text-navy-600 max-w-md mx-auto">
+                กดปุ่ม <strong>"เปิดกล้องถ่ายรูปตรวจทันที"</strong> ด้านบน AI จะอ่านทั้ง <strong>เลขที่แบบฝน (หลักสิบ-หลักหน่วย)</strong> ชื่อ-ชั้น และตรวจรอยฝนทุกข้อให้ทันที
+              </p>
+              <div class="flex flex-wrap justify-center gap-2 pt-1">
+                <button type="button" onclick="runDemoScan()" class="px-3.5 py-2 rounded-xl bg-white border border-navy-200 hover:bg-navy-100 text-navy-900 text-xs font-bold transition cursor-pointer">
+                  🧪 ทดลองจำลองผลการตรวจ
+                </button>
+                <button type="button" onclick="switchTab('sheet')" class="px-3.5 py-2 rounded-xl bg-white border border-navy-200 hover:bg-navy-100 text-navy-900 text-xs font-bold transition cursor-pointer">
+                  📄 ดูตัวอย่างกระดาษคำตอบ & เซฟภาพ PNG
+                </button>
+              </div>
+            </div>
+
+            <!-- พื้นที่ตรวจผลเมื่อมีรูปภาพ -->
+            <div id="scan-result-workspace" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              <div class="lg:col-span-5 space-y-3">
+                <div class="relative rounded-2xl overflow-hidden border-2 border-navy-200 bg-navy-950 shadow-inner">
+                  <img id="img-student-sheet" src="" alt="กระดาษคำตอบนักเรียน" class="w-full max-h-[430px] object-contain mx-auto block" />
+                  <div id="scan-spinner-overlay" class="hidden absolute inset-0 bg-navy-950/80 backdrop-blur-xs flex flex-col items-center justify-center p-4 text-center text-white">
+                    <div class="w-full h-1 bg-gradient-to-r from-transparent via-amber-400 to-transparent absolute top-0 left-0 scan-laser"></div>
+                    <div class="w-12 h-12 rounded-full border-4 border-amber-400 border-t-transparent animate-spin mb-3"></div>
+                    <p class="font-extrabold text-base text-amber-300">AI กำลังอ่านเลขที่และตรวจรอยฝน...</p>
+                    <p class="text-xs text-navy-200 mt-1">ตรวจสอบครบทั้ง <span id="scan-spinner-qcount">10</span> ข้อ</p>
+                  </div>
+                </div>
+
+                <div class="flex items-center gap-2">
+                  <button type="button" onclick="reAnalyzePhoto()" class="flex-1 py-2.5 px-3 rounded-xl bg-navy-100 hover:bg-navy-200 text-navy-900 text-xs font-bold transition cursor-pointer">
+                    🔄 ให้ AI อ่านภาพนี้อีกครั้ง
+                  </button>
+                  <button type="button" onclick="resetScanWorkspace()" class="py-2.5 px-3 rounded-xl border border-navy-200 hover:bg-rose-50 hover:text-rose-700 text-navy-700 text-xs font-bold transition cursor-pointer">
+                    ล้างภาพ
+                  </button>
+                </div>
+
+                <div id="ai-notes-banner" class="hidden rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-950">
+                  <span class="font-extrabold">💡 หมายเหตุจาก AI:</span> <span id="ai-notes-content"></span>
+                </div>
+              </div>
+
+              <div class="lg:col-span-7 space-y-4">
+                <!-- การ์ดคะแนนรวม -->
+                <div class="rounded-2xl bg-navy-900 text-white p-4 sm:p-5 shadow-md flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <span class="text-xs font-bold uppercase tracking-wider text-amber-300">ผลคะแนนทันที</span>
+                    <div class="flex items-baseline gap-2 mt-1">
+                      <span id="res-score-num" class="text-4xl sm:text-5xl font-black text-white">0</span>
+                      <span class="text-lg sm:text-xl font-bold text-navy-200">/ <span id="res-score-max">10</span> คะแนน</span>
+                    </div>
+                    <p id="res-score-summary" class="text-xs text-navy-200 mt-1">ถูก 0 ข้อ • ผิด 0 ข้อ • ไม่ได้ฝน 10 ข้อ</p>
+                  </div>
+
+                  <div class="flex flex-col items-end gap-2">
+                    <span id="res-score-pct" class="px-3.5 py-1.5 rounded-xl bg-amber-400 text-navy-950 font-extrabold text-sm">0%</span>
+                    <button
+                      type="button"
+                      onclick="saveStudentResult(true)"
+                      class="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-navy-950 font-extrabold text-xs sm:text-sm shadow-md transition cursor-pointer"
+                    >
+                      💾 บันทึก & ถ่ายคนถัดไป
+                    </button>
+                  </div>
+                </div>
+
+                <!-- ฟอร์มตรวจสอบข้อมูลนักเรียน (เลขที่ / ชื่อ / ชั้น) -->
+                <div class="bg-navy-50 rounded-2xl p-4 border border-navy-200 space-y-3">
+                  <h3 class="text-xs font-extrabold uppercase tracking-wider text-navy-800">ข้อมูลผู้สอบที่ AI อ่านได้ (แก้ไขได้)</h3>
+                  <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                    <div class="sm:col-span-3">
+                      <label class="block text-xs font-extrabold text-navy-900 mb-1">เลขที่ (จากช่องฝน)</label>
+                      <input id="res-stu-no" type="text" placeholder="01" class="w-full px-3 py-2 rounded-xl border-2 border-navy-300 bg-white text-sm font-extrabold text-center text-navy-950 focus:outline-none focus:border-navy-900" />
+                    </div>
+                    <div class="sm:col-span-5">
+                      <label class="block text-xs font-extrabold text-navy-900 mb-1">ชื่อ - นามสกุล</label>
+                      <input id="res-stu-name" type="text" placeholder="ชื่อนักเรียน..." class="w-full px-3 py-2 rounded-xl border border-navy-200 bg-white text-sm font-semibold focus:outline-none focus:border-navy-900" />
+                    </div>
+                    <div class="sm:col-span-4">
+                      <label class="block text-xs font-extrabold text-navy-900 mb-1">ระดับชั้น / ห้อง</label>
+                      <div class="flex gap-1.5">
+                        <select id="res-stu-grade" class="px-2 py-2 rounded-xl border border-navy-200 bg-white text-xs sm:text-sm font-bold text-navy-900">
+                          <option value="">ไม่ระบุ</option>
+                          <option value="ม.1">ม.1</option>
+                          <option value="ม.2">ม.2</option>
+                          <option value="ม.3">ม.3</option>
+                          <option value="ม.4">ม.4</option>
+                          <option value="ม.5">ม.5</option>
+                          <option value="ม.6">ม.6</option>
+                        </select>
+                        <input id="res-stu-room" type="text" placeholder="ม.3/3" class="w-full px-2.5 py-2 rounded-xl border border-navy-200 bg-white text-sm font-semibold focus:outline-none focus:border-navy-900" />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- รายการคำตอบรายข้อ (แตะแก้ไขได้ทันที) -->
+                <div class="bg-white rounded-2xl border border-navy-200 overflow-hidden">
+                  <div class="px-4 py-2.5 bg-navy-100/70 border-b border-navy-200 flex items-center justify-between">
+                    <span class="text-xs font-extrabold text-navy-950">ตรวจสอบคำตอบรายข้อ (แตะวงกลมเพื่อแก้ไข)</span>
+                    <div class="flex items-center gap-2 text-[11px] font-bold">
+                      <span class="text-emerald-700">● ถูก</span>
+                      <span class="text-rose-700">● ผิด</span>
+                    </div>
+                  </div>
+                  <div id="scan-question-rows" class="divide-y divide-navy-100 max-h-[420px] overflow-y-auto"></div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                  <button type="button" onclick="saveStudentResult(false)" class="py-3 px-4 rounded-2xl bg-navy-900 hover:bg-navy-800 text-white font-bold text-sm transition cursor-pointer">
+                    💾 บันทึกลงคลังคะแนน
+                  </button>
+                  <button type="button" onclick="saveStudentResult(true)" class="py-3 px-4 rounded-2xl bg-amber-400 hover:bg-amber-300 text-navy-950 font-extrabold text-sm shadow-sm transition cursor-pointer">
+                    📸 บันทึก & ถ่ายคนต่อไป
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ประวัติการตรวจล่าสุดของงานนี้ -->
+        <div class="bg-white rounded-3xl border border-navy-200 shadow-xs p-4 sm:p-5">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="font-extrabold text-navy-950 text-sm sm:text-base">ประวัติการตรวจล่าสุดในงานนี้</h3>
+            <button type="button" onclick="switchTab('scores')" class="text-xs font-bold text-navy-800 hover:underline cursor-pointer">
+              ดูคลังคะแนนแยกตามชั้น →
+            </button>
+          </div>
+          <div id="recent-scores-box" class="space-y-2"></div>
+        </div>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- แท็บ 2: ตั้งค่าข้อ & เฉลย (Persistent Per-Assignment Key Editor)      -->
+      <!-- =================================================================== -->
+      <section id="view-config" class="hidden space-y-5">
+        <div class="bg-white rounded-3xl border border-navy-200 shadow-xs p-5 sm:p-6 space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-navy-100 pb-3">
+            <div>
+              <h2 class="text-base sm:text-lg font-extrabold text-navy-950">ตั้งค่าโครงสร้างข้อสอบและเฉลยของงานนี้</h2>
+              <p class="text-xs text-navy-600">ค่าทั้งหมดจะผูกกับงานที่เลือกไว้ด้านบน และบันทึกอัตโนมัติทุกครั้งที่แก้ไข</p>
+            </div>
+            <button
+              type="button"
+              onclick="switchTab('sheet')"
+              class="px-3.5 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-extrabold transition cursor-pointer"
+            >
+              📄 ไปหน้าดูตัวอย่างกระดาษคำตอบ & เซฟภาพ PNG →
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+            <div>
+              <label class="block text-xs font-extrabold text-navy-900 mb-1">ชื่องาน / แบบทดสอบ</label>
+              <input id="cfg-exam-title" type="text" oninput="onConfigMetaChanged()" class="w-full px-3.5 py-2.5 rounded-xl border border-navy-200 text-sm font-bold focus:outline-none focus:border-navy-900" />
+            </div>
+            <div>
+              <label class="block text-xs font-extrabold text-navy-900 mb-1">รายวิชา</label>
+              <input id="cfg-subject" type="text" oninput="onConfigMetaChanged()" class="w-full px-3.5 py-2.5 rounded-xl border border-navy-200 text-sm font-bold focus:outline-none focus:border-navy-900" />
+            </div>
+            <div>
+              <label class="block text-xs font-extrabold text-navy-900 mb-1">ระดับชั้น / หมายเหตุ</label>
+              <input id="cfg-grade-note" type="text" oninput="onConfigMetaChanged()" class="w-full px-3.5 py-2.5 rounded-xl border border-navy-200 text-sm font-bold focus:outline-none focus:border-navy-900" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <!-- จำนวนข้อ -->
+            <div class="bg-navy-50 p-4 rounded-2xl border border-navy-200 space-y-2.5">
+              <label class="block text-xs font-extrabold text-navy-950">จำนวนข้อสอบ (1 – 100 ข้อ)</label>
+              <div class="flex items-center gap-2">
+                <button type="button" onclick="adjustQuestionCount(-1)" class="w-11 h-11 rounded-xl bg-white border border-navy-300 font-black text-xl text-navy-900 hover:bg-navy-100 active:scale-95 cursor-pointer">-</button>
+                <input
+                  id="cfg-qcount"
+                  type="number"
+                  min="1"
+                  max="100"
+                  onchange="setQuestionCount(this.value)"
+                  class="flex-1 text-center py-2.5 rounded-xl border border-navy-300 bg-white font-black text-lg text-navy-950 focus:outline-none focus:border-navy-900"
+                />
+                <button type="button" onclick="adjustQuestionCount(1)" class="w-11 h-11 rounded-xl bg-white border border-navy-300 font-black text-xl text-navy-900 hover:bg-navy-100 active:scale-95 cursor-pointer">+</button>
+              </div>
+              <div class="flex flex-wrap gap-1.5 pt-1">
+                <button type="button" onclick="setQuestionCount(10)" class="px-2.5 py-1 rounded-lg bg-white border border-navy-200 text-xs font-bold hover:bg-navy-900 hover:text-white transition cursor-pointer">10 ข้อ</button>
+                <button type="button" onclick="setQuestionCount(15)" class="px-2.5 py-1 rounded-lg bg-white border border-navy-200 text-xs font-bold hover:bg-navy-900 hover:text-white transition cursor-pointer">15 ข้อ</button>
+                <button type="button" onclick="setQuestionCount(20)" class="px-2.5 py-1 rounded-lg bg-white border border-navy-200 text-xs font-bold hover:bg-navy-900 hover:text-white transition cursor-pointer">20 ข้อ</button>
+                <button type="button" onclick="setQuestionCount(30)" class="px-2.5 py-1 rounded-lg bg-white border border-navy-200 text-xs font-bold hover:bg-navy-900 hover:text-white transition cursor-pointer">30 ข้อ</button>
+                <button type="button" onclick="setQuestionCount(40)" class="px-2.5 py-1 rounded-lg bg-white border border-navy-200 text-xs font-bold hover:bg-navy-900 hover:text-white transition cursor-pointer">40 ข้อ</button>
+                <button type="button" onclick="setQuestionCount(50)" class="px-2.5 py-1 rounded-lg bg-white border border-navy-200 text-xs font-bold hover:bg-navy-900 hover:text-white transition cursor-pointer">50 ข้อ</button>
+              </div>
+            </div>
+
+            <!-- รูปแบบตัวเลือก -->
+            <div class="bg-navy-50 p-4 rounded-2xl border border-navy-200 space-y-2.5">
+              <label class="block text-xs font-extrabold text-navy-950">รูปแบบตัวเลือก (ช้อยส์)</label>
+              <div class="grid grid-cols-2 gap-2">
+                <button type="button" id="btn-mode-4th" onclick="setChoiceFormat(4, 'th')" class="py-2 px-2.5 rounded-xl border-2 font-extrabold text-xs transition cursor-pointer">4 ตัวเลือก (ก–ง)</button>
+                <button type="button" id="btn-mode-5th" onclick="setChoiceFormat(5, 'th')" class="py-2 px-2.5 rounded-xl border-2 font-extrabold text-xs transition cursor-pointer">5 ตัวเลือก (ก–จ)</button>
+                <button type="button" id="btn-mode-4en" onclick="setChoiceFormat(4, 'en')" class="py-2 px-2.5 rounded-xl border-2 font-extrabold text-xs transition cursor-pointer">4 ตัวเลือก (A–D)</button>
+                <button type="button" id="btn-mode-5en" onclick="setChoiceFormat(5, 'en')" class="py-2 px-2.5 rounded-xl border-2 font-extrabold text-xs transition cursor-pointer">5 ตัวเลือก (A–E)</button>
+              </div>
+              <p class="text-[11px] text-navy-600">สลับภาษาได้โดยไม่ทำเฉลยเดิมสูญหาย</p>
+            </div>
+
+            <!-- คะแนนต่อข้อ -->
+            <div class="bg-navy-50 p-4 rounded-2xl border border-navy-200 space-y-2.5">
+              <label class="block text-xs font-extrabold text-navy-950">คะแนนต่อข้อ</label>
+              <input
+                id="cfg-pts"
+                type="number"
+                step="0.5"
+                min="0.1"
+                max="100"
+                onchange="setPointsPerQuestion(this.value)"
+                class="w-full text-center py-2.5 rounded-xl border border-navy-300 bg-white font-black text-lg text-navy-950 focus:outline-none focus:border-navy-900"
+              />
+              <p class="text-xs text-navy-800 font-bold text-center pt-1">
+                คะแนนเต็มรวม: <strong id="cfg-total-pts" class="text-navy-950 text-base">10</strong> คะแนน
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- ตารางกำหนดเฉลย -->
+        <div class="bg-white rounded-3xl border border-navy-200 shadow-xs p-5 sm:p-6 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="font-extrabold text-navy-950 text-base sm:text-lg">กำหนดเฉลยข้อสอบ (แตะเลือกช้อยส์รายข้อ)</h3>
+              <p class="text-xs text-navy-600">
+                ตั้งเฉลยแล้ว <strong id="key-progress-text" class="text-navy-950">10 / 10</strong> ข้อ (ข้อที่เว้นว่างจะไม่ถูกนำมาคิดคะแนน)
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="randomizeKey()" class="px-3 py-1.5 rounded-xl bg-navy-100 hover:bg-navy-200 text-navy-900 text-xs font-bold transition cursor-pointer">
+                🎲 สุ่มเฉลยทดสอบ
+              </button>
+              <button type="button" onclick="clearKey()" class="px-3 py-1.5 rounded-xl border border-rose-200 hover:bg-rose-50 text-rose-700 text-xs font-bold transition cursor-pointer">
+                ล้างเฉลยทั้งหมด
+              </button>
+            </div>
+          </div>
+
+          <!-- ช่องเติมเฉลยด่วนรวดเดียว -->
+          <div class="bg-navy-50 rounded-2xl p-3.5 border border-navy-200 flex flex-col sm:flex-row sm:items-center gap-2.5">
+            <div class="flex-1">
+              <label class="block text-xs font-extrabold text-navy-900 mb-1">⚡ กรอกเฉลยด่วนรวดเดียว (พิมพ์ กขคงกขคง หรือ 12341234 หรือ ABCD)</label>
+              <input
+                id="inp-bulk-key"
+                type="text"
+                placeholder="พิมพ์คำตอบเรียงตามข้อ แล้วกดปุ่มเติมเฉลย..."
+                class="w-full px-3.5 py-2 rounded-xl border border-navy-300 bg-white text-sm font-bold text-navy-950 focus:outline-none focus:border-navy-900"
+              />
+            </div>
+            <button
+              type="button"
+              onclick="applyBulkKey()"
+              class="sm:mt-5 px-4 py-2.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs sm:text-sm font-extrabold transition shrink-0 cursor-pointer"
+            >
+              เติมเฉลยลงตาราง
+            </button>
+          </div>
+
+          <div id="key-grid-container" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-1"></div>
+        </div>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- แท็บ 3: กระดาษคำตอบ (มีช่องฝนเลขที่) + ดูตัวอย่างฉบับเต็ม & เซฟ PNG  -->
+      <!-- =================================================================== -->
+      <section id="view-sheet" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <!-- แผงตั้งค่ารูปแบบกระดาษคำตอบ -->
+        <div class="lg:col-span-5 bg-white rounded-3xl border border-navy-200 shadow-xs p-5 space-y-4">
+          <div>
+            <h2 class="font-extrabold text-navy-950 text-base sm:text-lg">ออกแบบกระดาษคำตอบ (สำหรับแปะในข้อสอบ)</h2>
+            <p class="text-xs text-navy-600">ปรับช่องฝนเลขที่และรูปแบบกระดาษ จากนั้นกดดูตัวอย่างฉบับเต็มหรือเซฟเป็นไฟล์ PNG ไปวางในข้อสอบได้ทันที</p>
+          </div>
+
+          <div class="space-y-3">
+            <div>
+              <label class="block text-xs font-extrabold text-navy-900 mb-1">หัวข้อกระดาษคำตอบ (เว้นว่างได้หากแปะท้ายโจทย์)</label>
+              <input id="sh-title" type="text" oninput="onSheetOptChanged()" placeholder="เช่น กระดาษคำตอบ" class="w-full px-3.5 py-2 rounded-xl border border-navy-200 text-sm font-bold" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-extrabold text-navy-900 mb-1">ข้อความในช่อง "วิชา" (ปล่อยว่างให้นักเรียนเขียนเองได้)</label>
+              <input id="sh-subject" type="text" oninput="onSheetOptChanged()" placeholder="ปล่อยว่างหรือพิมพ์ชื่อวิชา..." class="w-full px-3.5 py-2 rounded-xl border border-navy-200 text-sm font-bold" />
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label class="block text-xs font-extrabold text-navy-900 mb-1">ช่องฝน "เลขที่"</label>
+                <select id="sh-roll-digits" onchange="onSheetOptChanged()" class="w-full px-3 py-2 rounded-xl border border-navy-200 text-xs sm:text-sm font-bold bg-white">
+                  <option value="2">แบบฝน 2 หลัก (00–99)</option>
+                  <option value="3">แบบฝน 3 หลัก (000–999)</option>
+                  <option value="0">ไม่ใช้ช่องฝนเลขที่ (เขียนอย่างเดียว)</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-extrabold text-navy-900 mb-1">การจัดคอลัมน์ข้อสอบ</label>
+                <select id="sh-cols" onchange="onSheetOptChanged()" class="w-full px-3 py-2 rounded-xl border border-navy-200 text-xs sm:text-sm font-bold bg-white">
+                  <option value="auto">อัตโนมัติตามจำนวนข้อ</option>
+                  <option value="1">1 คอลัมน์แนวตั้ง</option>
+                  <option value="2">2 คอลัมน์คู่</option>
+                  <option value="3">3 คอลัมน์</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="pt-1 space-y-2 border-t border-navy-100">
+              <label class="flex items-center justify-between text-xs font-bold text-navy-900 cursor-pointer">
+                <span>แสดงบรรทัด ชื่อ - นามสกุล / ชั้น</span>
+                <input id="sh-chk-student" type="checkbox" checked onchange="onSheetOptChanged()" class="w-4 h-4 rounded text-navy-900" />
+              </label>
+              <label class="flex items-center justify-between text-xs font-bold text-navy-900 cursor-pointer">
+                <span>แสดงบรรทัด วิชา / วันที่</span>
+                <input id="sh-chk-subject" type="checkbox" checked onchange="onSheetOptChanged()" class="w-4 h-4 rounded text-navy-900" />
+              </label>
+              <label class="flex items-center justify-between text-xs font-bold text-navy-900 cursor-pointer">
+                <span>แสดงกล่องตัวอย่างการระบาย (● ถูก ⊗ ⊘ ⊙ ผิด)</span>
+                <input id="sh-chk-guide" type="checkbox" checked onchange="onSheetOptChanged()" class="w-4 h-4 rounded text-navy-900" />
+              </label>
+              <label class="flex items-center justify-between text-xs font-bold text-navy-900 cursor-pointer">
+                <span>แสดงช่องสรุปคะแนนท้ายตาราง</span>
+                <input id="sh-chk-footer" type="checkbox" checked onchange="onSheetOptChanged()" class="w-4 h-4 rounded text-navy-900" />
+              </label>
+            </div>
+          </div>
+
+          <!-- ปุ่มดำเนินการ: ดูตัวอย่างฉบับเต็ม + ดาวน์โหลด PNG + พิมพ์ -->
+          <div class="space-y-2.5 pt-2">
+            <button
+              type="button"
+              onclick="openFullSheetPreviewModal()"
+              class="w-full py-3.5 px-4 rounded-2xl bg-amber-400 hover:bg-amber-300 active:scale-[0.99] text-navy-950 font-extrabold text-sm shadow-sm transition flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>🔍 ดูตัวอย่างกระดาษคำตอบฉบับเต็ม (Full Preview)</span>
+            </button>
+            <button
+              type="button"
+              onclick="downloadSheetAsPNG()"
+              class="w-full py-3.5 px-4 rounded-2xl bg-navy-900 hover:bg-navy-800 active:scale-[0.99] text-white font-extrabold text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>⬇️ เซฟภาพ PNG ความละเอียดสูง (แปะในข้อสอบ)</span>
+            </button>
+            <button
+              type="button"
+              onclick="printSheetNow()"
+              class="w-full py-2.5 px-4 rounded-2xl border border-navy-300 bg-white hover:bg-navy-50 text-navy-900 font-bold text-sm transition cursor-pointer"
+            >
+              🖨️ สั่งพิมพ์กระดาษคำตอบ
+            </button>
+          </div>
+        </div>
+
+        <!-- พรีวิวกระดาษคำตอบแบบเรียลไทม์ -->
+        <div class="lg:col-span-7 bg-white rounded-3xl border border-navy-200 shadow-xs p-4 sm:p-6">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3 pb-2 border-b border-navy-100">
+            <span class="text-xs font-extrabold uppercase tracking-wider text-navy-700">ตัวอย่างกระดาษคำตอบ (Live Preview)</span>
+            <div class="flex items-center gap-2">
+              <span id="sh-dim-badge" class="text-xs font-bold text-navy-900 bg-navy-100 px-2.5 py-0.5 rounded-lg">10 ข้อ • ฝนเลขที่ 2 หลัก</span>
+              <button
+                type="button"
+                onclick="openFullSheetPreviewModal()"
+                class="text-xs font-extrabold text-navy-900 underline cursor-pointer"
+              >
+                ขยายเต็มจอ
+              </button>
+            </div>
+          </div>
+          <div class="overflow-x-auto flex justify-center bg-navy-50/70 p-3 sm:p-5 rounded-2xl border border-navy-100">
+            <div id="sh-live-preview-wrapper" class="bg-white p-3 sm:p-4 rounded-xl shadow-xs border border-navy-200 max-w-full">
+              <img id="img-sheet-live-preview" src="" alt="ตัวอย่างกระดาษคำตอบ" class="max-w-full h-auto mx-auto block" />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- แท็บ 4: คลังคะแนนแยกตามชั้น ม.1 – ม.6 & วิเคราะห์รายข้อ            -->
+      <!-- =================================================================== -->
+      <section id="view-scores" class="hidden space-y-5">
+        <div class="bg-white rounded-3xl border border-navy-200 shadow-xs p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="font-extrabold text-navy-950 text-base sm:text-lg">คลังคะแนนแยกตามระดับชั้นและห้องเรียน</h2>
+              <p class="text-xs text-navy-600">แสดงคะแนนเฉพาะของงานที่เลือกไว้ด้านบน สามารถกรองแยกตามชั้น ม.1 – ม.6 และส่งออกไฟล์ Excel (.CSV) ได้</p>
+            </div>
+            <span id="pill-grade-scope" class="px-3 py-1 rounded-full bg-navy-900 text-white text-xs font-extrabold">
+              กำลังแสดง: ทุกชั้นเรียน
+            </span>
+          </div>
+          <div id="grade-filter-pills" class="flex flex-wrap gap-1.5 pt-1"></div>
+        </div>
+
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div class="bg-white rounded-2xl p-4 border border-navy-200 shadow-xs">
+            <span class="text-xs font-bold text-navy-500">จำนวนผู้สอบ</span>
+            <div class="text-2xl sm:text-3xl font-black text-navy-950 mt-1"><span id="kpi-count">0</span> <span class="text-sm font-bold text-navy-500">คน</span></div>
+          </div>
+          <div class="bg-white rounded-2xl p-4 border border-navy-200 shadow-xs">
+            <span class="text-xs font-bold text-navy-500">คะแนนเฉลี่ย</span>
+            <div class="text-2xl sm:text-3xl font-black text-navy-900 mt-1"><span id="kpi-avg">0.0</span></div>
+          </div>
+          <div class="bg-white rounded-2xl p-4 border border-navy-200 shadow-xs">
+            <span class="text-xs font-bold text-emerald-700">คะแนนสูงสุด</span>
+            <div class="text-2xl sm:text-3xl font-black text-emerald-700 mt-1"><span id="kpi-max">0</span></div>
+          </div>
+          <div class="bg-white rounded-2xl p-4 border border-navy-200 shadow-xs">
+            <span class="text-xs font-bold text-rose-700">คะแนนต่ำสุด</span>
+            <div class="text-2xl sm:text-3xl font-black text-rose-700 mt-1"><span id="kpi-min">0</span></div>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-3xl border border-navy-200 shadow-xs p-5 space-y-3">
+          <div>
+            <h3 class="font-extrabold text-navy-950 text-base">วิเคราะห์ความยากง่ายรายข้อ (Item Analysis)</h3>
+            <p class="text-xs text-navy-600">เปอร์เซ็นต์นักเรียนที่ตอบถูกในแต่ละข้อ</p>
+          </div>
+          <div id="item-analysis-grid" class="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-2.5 pt-2"></div>
+        </div>
+
+        <div class="bg-white rounded-3xl border border-navy-200 shadow-xs overflow-hidden">
+          <div class="p-4 sm:p-5 border-b border-navy-100 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[220px]">
+              <input id="inp-search-stu" type="text" oninput="renderScoresTab()" placeholder="ค้นหาชื่อ, เลขที่, หรือห้อง..." class="px-3.5 py-2 rounded-xl border border-navy-200 text-xs sm:text-sm font-semibold w-full sm:w-56 focus:outline-none focus:border-navy-900" />
+              <select id="sel-filter-room" onchange="renderScoresTab()" class="px-3 py-2 rounded-xl border border-navy-200 text-xs sm:text-sm font-bold bg-white">
+                <option value="">ทุกห้องเรียน</option>
+              </select>
+              <select id="sel-sort-scores" onchange="renderScoresTab()" class="px-3 py-2 rounded-xl border border-navy-200 text-xs sm:text-sm font-bold bg-white">
+                <option value="recent">เรียงตามเวลาล่าสุด</option>
+                <option value="roll">เรียงตามเลขที่ (น้อย→มาก)</option>
+                <option value="score_desc">เรียงตามคะแนน (มาก→น้อย)</option>
+              </select>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="exportScoresCSV()" class="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-extrabold transition cursor-pointer">
+                📥 ส่งออก Excel (.CSV)
+              </button>
+              <button type="button" onclick="exportAllBackupJSON()" class="px-3 py-2 rounded-xl bg-navy-100 hover:bg-navy-200 text-navy-900 text-xs font-bold transition cursor-pointer">
+                สำรองข้อมูล JSON
+              </button>
+              <label class="px-3 py-2 rounded-xl border border-navy-200 hover:bg-navy-50 text-navy-900 text-xs font-bold transition cursor-pointer">
+                กู้คืน JSON
+                <input type="file" accept=".json" class="hidden" onchange="importAllBackupJSON(event)" />
+              </label>
+              <button type="button" onclick="clearAssignmentScores()" class="px-3 py-2 rounded-xl border border-rose-200 hover:bg-rose-50 text-rose-700 text-xs font-bold transition cursor-pointer">
+                ล้างคะแนนงานนี้
+              </button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-navy-900 text-white text-xs font-bold">
+                  <th class="py-3 px-4">เลขที่</th>
+                  <th class="py-3 px-4">ชื่อ - นามสกุล</th>
+                  <th class="py-3 px-4">ชั้น / ห้อง</th>
+                  <th class="py-3 px-4 text-center">คะแนน</th>
+                  <th class="py-3 px-4 text-center">ร้อยละ</th>
+                  <th class="py-3 px-4">เวลาตรวจ</th>
+                  <th class="py-3 px-4 text-right">จัดการ</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-student-scores" class="divide-y divide-navy-100 text-xs sm:text-sm"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- แถบเมนูด้านล่างสำหรับมือถือ -->
+    <nav class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-navy-900 border-t border-navy-800 grid grid-cols-4 py-1.5 px-1 text-white shadow-2xl no-print">
+      <button type="button" onclick="switchTab('scan')" id="mtab-scan" class="flex flex-col items-center justify-center py-1 rounded-xl text-amber-300 font-extrabold cursor-pointer">
+        <span class="text-base leading-none mb-0.5">📷</span>
+        <span class="text-[11px]">ถ่ายตรวจ</span>
+      </button>
+      <button type="button" onclick="switchTab('config')" id="mtab-config" class="flex flex-col items-center justify-center py-1 rounded-xl text-navy-200 font-semibold cursor-pointer">
+        <span class="text-base leading-none mb-0.5">⚙️</span>
+        <span class="text-[11px]">ข้อ & เฉลย</span>
+      </button>
+      <button type="button" onclick="switchTab('sheet')" id="mtab-sheet" class="flex flex-col items-center justify-center py-1 rounded-xl text-navy-200 font-semibold cursor-pointer">
+        <span class="text-base leading-none mb-0.5">📄</span>
+        <span class="text-[11px]">กระดาษฝน</span>
+      </button>
+      <button type="button" onclick="switchTab('scores')" id="mtab-scores" class="relative flex flex-col items-center justify-center py-1 rounded-xl text-navy-200 font-semibold cursor-pointer">
+        <span id="mtab-score-badge" class="absolute top-0.5 right-4 px-1.5 rounded-full bg-amber-400 text-navy-950 text-[9px] font-black">0</span>
+        <span class="text-base leading-none mb-0.5">📊</span>
+        <span class="text-[11px]">คะแนน</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- Modal 1: ตัวอย่างกระดาษคำตอบฉบับเต็ม (Full-Screen Preview & Save PNG)  -->
+  <!-- ===================================================================== -->
+  <div id="modal-full-sheet" class="hidden fixed inset-0 z-50 bg-navy-950/80 backdrop-blur-xs p-3 sm:p-6 flex items-center justify-center no-print">
+    <div class="bg-white rounded-3xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl border border-navy-200">
+      <div class="bg-navy-900 text-white px-5 py-3.5 flex items-center justify-between gap-2">
+        <div>
+          <h3 class="font-extrabold text-base sm:text-lg">ตัวอย่างกระดาษคำตอบฉบับเต็ม (ความละเอียดสูง)</h3>
+          <p class="text-xs text-navy-200">กดปุ่ม "เซฟภาพ PNG ลงเครื่อง" เพื่อนำรูปภาพนี้ไปวางในไฟล์ข้อสอบได้ทันที</p>
+        </div>
+        <button type="button" onclick="closeFullSheetPreviewModal()" class="w-9 h-9 rounded-xl bg-navy-800 hover:bg-navy-700 font-extrabold cursor-pointer">✕</button>
+      </div>
+
+      <div class="flex-1 overflow-auto p-4 sm:p-6 bg-navy-100/70 flex items-start justify-center">
+        <img id="img-full-sheet-modal" src="" alt="กระดาษคำตอบฉบับเต็ม" class="max-w-full h-auto bg-white rounded-lg shadow-lg border border-navy-300" />
+      </div>
+
+      <div class="px-5 py-3.5 bg-white border-t border-navy-200 flex flex-wrap items-center justify-between gap-2">
+        <span id="full-sheet-info-text" class="text-xs font-bold text-navy-700">ขนาดพร้อมแปะลงกระดาษ A4</span>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            onclick="downloadSheetAsPNG()"
+            class="px-4 py-2.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs sm:text-sm font-extrabold shadow-sm transition cursor-pointer"
+          >
+            ⬇️ เซฟภาพ PNG ลงเครื่อง
+          </button>
+          <button
+            type="button"
+            onclick="printSheetNow()"
+            class="px-4 py-2.5 rounded-xl border border-navy-300 hover:bg-navy-50 text-navy-900 text-xs sm:text-sm font-bold transition cursor-pointer"
+          >
+            🖨️ สั่งพิมพ์
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- Modal 2: สร้างงานใหม่ / เปลี่ยนชื่องาน                                 -->
+  <!-- ===================================================================== -->
+  <div id="modal-assignment" class="hidden fixed inset-0 z-50 bg-navy-950/75 backdrop-blur-xs p-4 flex items-center justify-center no-print">
+    <div class="bg-white rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border border-navy-200">
+      <div class="bg-navy-900 text-white px-5 py-4 flex items-center justify-between">
+        <h3 id="asg-modal-title" class="font-extrabold text-base">สร้างงาน / ชุดข้อสอบใหม่</h3>
+        <button type="button" onclick="closeAssignmentModal()" class="w-8 h-8 rounded-lg bg-navy-800 hover:bg-navy-700 font-bold cursor-pointer">✕</button>
+      </div>
+      <form onsubmit="submitAssignmentModal(event)" class="p-5 space-y-4">
+        <div>
+          <label class="block text-xs font-extrabold text-navy-900 mb-1">ชื่องาน / ชุดข้อสอบ</label>
+          <input id="asg-inp-name" type="text" required placeholder="เช่น แบบทดสอบบทที่ 3 เรื่องความน่าจะเป็น" class="w-full px-3.5 py-2.5 rounded-xl border-2 border-navy-200 text-sm font-bold focus:outline-none focus:border-navy-900" />
+        </div>
+        <div id="asg-new-fields" class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-extrabold text-navy-900 mb-1">รายวิชา</label>
+            <input id="asg-inp-subj" type="text" value="คณิตศาสตร์" class="w-full px-3.5 py-2 rounded-xl border border-navy-200 text-sm font-bold" />
+          </div>
+          <div>
+            <label class="block text-xs font-extrabold text-navy-900 mb-1">จำนวนข้อเริ่มต้น</label>
+            <input id="asg-inp-qcount" type="number" min="1" max="100" value="10" class="w-full px-3.5 py-2 rounded-xl border border-navy-200 text-sm font-bold text-center" />
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeAssignmentModal()" class="px-4 py-2 rounded-xl border border-navy-200 text-xs font-bold text-navy-700 cursor-pointer">ยกเลิก</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-extrabold cursor-pointer">บันทึกงาน</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- Modal 3: ดูคำตอบรายบุคคล                                             -->
+  <!-- ===================================================================== -->
+  <div id="modal-stu-detail" class="hidden fixed inset-0 z-50 bg-navy-950/75 backdrop-blur-xs p-4 flex items-center justify-center no-print">
+    <div class="bg-white rounded-3xl max-w-lg w-full max-h-[85vh] flex flex-col overflow-hidden shadow-2xl border border-navy-200">
+      <div class="bg-navy-900 text-white px-5 py-4 flex items-center justify-between">
+        <div>
+          <h3 id="det-modal-title" class="font-extrabold text-base">รายละเอียดการตรวจ</h3>
+          <p id="det-modal-sub" class="text-xs text-navy-200"></p>
+        </div>
+        <button type="button" onclick="document.getElementById('modal-stu-detail').classList.add('hidden')" class="w-8 h-8 rounded-lg bg-navy-800 hover:bg-navy-700 font-bold cursor-pointer">✕</button>
+      </div>
+      <div id="det-modal-body" class="p-5 overflow-y-auto space-y-2 text-sm"></div>
+      <div class="px-5 py-3 bg-navy-50 border-t border-navy-200 flex justify-end">
+        <button type="button" onclick="document.getElementById('modal-stu-detail').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-navy-900 text-white text-xs font-bold cursor-pointer">ปิดหน้าต่าง</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="print-stage" class="hidden"></div>
+
+  <script>
+    // =========================================================================
+    // 1. ค่าคงที่และโครงสร้างข้อมูลหลัก (0-Second Instant LocalStorage)
+    // =========================================================================
+    const CREDENTIALS = { username: 'Teeridsara', password: '1234' };
+    const SESSION_KEY = 'smart_omr_logged_user_v3';
+    const GRADE_LIST = ['ทั้งหมด', 'ม.1', 'ม.2', 'ม.3', 'ม.4', 'ม.5', 'ม.6'];
+    const OPTION_POOLS = {
+      th: ['ก', 'ข', 'ค', 'ง', 'จ'],
+      en: ['A', 'B', 'C', 'D', 'E']
+    };
+
+    let loggedInUser = null;
+    let appStore = {
+      geminiApiKey: '',
+      activeAssignmentId: '',
+      targetGrade: '',
+      targetRoom: '',
+      assignments: []
+    };
+
+    let activeGradeTab = 'ทั้งหมด';
+    let currentPhotoDataUrl = null;
+    let currentStudentAnswers = [];
+    let asgModalMode = 'create';
+    let confirmDeleteAsgFlag = false;
+    let confirmClearScoresFlag = false;
+
+    function getUserStorageKey(user) {
+      return `smart_omr_workspace_${user}_v3`;
+    }
+
+    function createDefaultAssignment(title = 'แบบทดสอบท้ายบทที่ 2 เรื่อง วงกลม', subject = 'คณิตศาสตร์', qCount = 10) {
+      const n = Math.max(1, Math.min(100, parseInt(qCount, 10) || 10));
+      const baseChoices = ['ก', 'ข', 'ค', 'ง'];
+      return {
+        id: 'asg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        examTitle: title,
+        subject: subject,
+        gradeNote: 'ค 2.2 ม.3/3',
+        questionCount: n,
+        choiceCount: 4,
+        choiceLang: 'th',
+        pointsPerQuestion: 1,
+        answerKey: Array.from({ length: n }, (_, i) => baseChoices[i % 4]),
+        sheetOptions: {
+          headerText: '',
+          subjectText: '',
+          rollDigits: 2,
+          colLayout: 'auto',
+          showStudentLine: true,
+          showSubjectLine: true,
+          showGuideBox: true,
+          showScoreFooter: true
+        },
+        records: [],
+        updatedAt: Date.now()
+      };
+    }
+
+    function getActiveAssignment() {
+      let found = appStore.assignments.find((a) => a.id === appStore.activeAssignmentId);
+      if (!found) {
+        if (appStore.assignments.length === 0) {
+          const def = createDefaultAssignment();
+          appStore.assignments.push(def);
+        }
+        found = appStore.assignments[0];
+        appStore.activeAssignmentId = found.id;
+      }
+      return found;
+    }
+
+    function getActiveChoices() {
+      const asg = getActiveAssignment();
+      const pool = OPTION_POOLS[asg.choiceLang] || OPTION_POOLS.th;
+      return pool.slice(0, asg.choiceCount === 5 ? 5 : 4);
+    }
+
+    // =========================================================================
+    // 2. ระบบเข้าสู่ระบบ & ออกจากระบบ (ไม่รีเซ็ตข้อมูลที่บันทึกไว้)
+    // =========================================================================
+    function togglePasswordVisibility() {
+      const inp = document.getElementById('login-password');
+      const btn = document.getElementById('btn-show-pwd');
+      if (inp.type === 'password') {
+        inp.type = 'text';
+        btn.textContent = 'ซ่อน';
+      } else {
+        inp.type = 'password';
+        btn.textContent = 'แสดง';
+      }
+    }
+
+    function fillDefaultLogin() {
+      document.getElementById('login-username').value = CREDENTIALS.username;
+      document.getElementById('login-password').value = CREDENTIALS.password;
+      document.getElementById('login-err-msg').classList.add('hidden');
+    }
+
+    function handleLogin(event) {
+      event.preventDefault();
+      const u = document.getElementById('login-username').value.trim();
+      const p = document.getElementById('login-password').value.trim();
+      const remember = document.getElementById('login-remember').checked;
+      const errBox = document.getElementById('login-err-msg');
+
+      if (u.toLowerCase() === CREDENTIALS.username.toLowerCase() && p === CREDENTIALS.password) {
+        errBox.classList.add('hidden');
+        loggedInUser = CREDENTIALS.username;
+        if (remember) localStorage.setItem(SESSION_KEY, loggedInUser);
+        else sessionStorage.setItem(SESSION_KEY, loggedInUser);
+        enterWorkspace();
+        showToast(`เข้าสู่ระบบสำเร็จ! ยินดีต้อนรับครู ${loggedInUser}`, 'success');
+      } else {
+        errBox.classList.remove('hidden');
+      }
+    }
+
+    function handleLogout() {
+      saveStore();
+      localStorage.removeItem(SESSION_KEY);
+      sessionStorage.removeItem(SESSION_KEY);
+      loggedInUser = null;
+      document.getElementById('app-workspace').classList.add('hidden');
+      document.getElementById('app-workspace').classList.remove('flex');
+      document.getElementById('login-screen').classList.remove('hidden');
+      document.getElementById('login-password').value = '';
+    }
+
+    function enterWorkspace() {
+      document.getElementById('login-screen').classList.add('hidden');
+      const ws = document.getElementById('app-workspace');
+      ws.classList.remove('hidden');
+      ws.classList.add('flex');
+      document.getElementById('badge-username').textContent = `👤 ${loggedInUser}`;
+
+      loadStore();
+      renderEntireWorkspace();
+    }
+
+    // =========================================================================
+    // 3. การบันทึกและโหลดข้อมูลถาวร (Auto-Save Everything to LocalStorage)
+    // =========================================================================
+    function loadStore() {
+      if (!loggedInUser) return;
+      const key = getUserStorageKey(loggedInUser);
+      try {
+        const raw = localStorage.getItem(key);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.assignments) && parsed.assignments.length > 0) {
+            appStore = {
+              geminiApiKey: parsed.geminiApiKey || '',
+              activeAssignmentId: parsed.activeAssignmentId || parsed.assignments[0].id,
+              targetGrade: parsed.targetGrade || '',
+              targetRoom: parsed.targetRoom || '',
+              assignments: parsed.assignments.map((a) => ({
+                ...createDefaultAssignment(a.examTitle, a.subject, a.questionCount),
+                ...a,
+                sheetOptions: {
+                  ...createDefaultAssignment().sheetOptions,
+                  ...(a.sheetOptions || {})
+                },
+                records: Array.isArray(a.records) ? a.records : []
+              }))
+            };
+            return;
+          }
+        }
+
+        // โอนย้ายข้อมูลเก่าจากเวอร์ชันก่อนหน้า (ถ้ามี)
+        const legacyCfgRaw = localStorage.getItem(`exam_grader_user_${loggedInUser}_config`);
+        const legacyRecRaw = localStorage.getItem(`exam_grader_user_${loggedInUser}_scores`);
+        const initialAsg = createDefaultAssignment();
+        if (legacyCfgRaw) {
+          const lc = JSON.parse(legacyCfgRaw);
+          initialAsg.examTitle = lc.examTitle || initialAsg.examTitle;
+          initialAsg.subject = lc.subject || initialAsg.subject;
+          initialAsg.questionCount = lc.questionCount || initialAsg.questionCount;
+          initialAsg.choiceCount = lc.choiceCount || 4;
+          initialAsg.choiceLang = lc.choiceLang || 'th';
+          initialAsg.pointsPerQuestion = lc.pointsPerQuestion || 1;
+          if (Array.isArray(lc.answerKey)) initialAsg.answerKey = lc.answerKey;
+        }
+        if (legacyRecRaw) {
+          const lr = JSON.parse(legacyRecRaw);
+          if (Array.isArray(lr)) initialAsg.records = lr;
+        }
+        appStore.assignments = [initialAsg];
+        appStore.activeAssignmentId = initialAsg.id;
+        saveStore();
+      } catch (err) {
+        console.warn('Load store error:', err);
+        const def = createDefaultAssignment();
+        appStore.assignments = [def];
+        appStore.activeAssignmentId = def.id;
+      }
+    }
+
+    function saveStore() {
+      if (!loggedInUser) return;
+      try {
+        localStorage.setItem(getUserStorageKey(loggedInUser), JSON.stringify(appStore));
+        const pill = document.getElementById('autosave-pill');
+        if (pill) {
+          pill.textContent = '✓ บันทึกอัตโนมัติแล้ว';
+          pill.className = 'px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[11px] font-extrabold transition';
+        }
+      } catch (err) {
+        console.error('Save store error:', err);
+        showToast('พื้นที่จัดเก็บในเครื่องเต็ม กรุณาส่งออกไฟล์สำรอง JSON', 'error');
+      }
+    }
+
+    // =========================================================================
+    // 4. ระบบจัดการหลายงาน / ชุดข้อสอบ (Multi-Assignment Manager)
+    // =========================================================================
+    function renderAssignmentSelector() {
+      const sel = document.getElementById('select-assignment');
+      if (!sel) return;
+      const active = getActiveAssignment();
+
+      sel.innerHTML = appStore.assignments
+        .map((a, idx) => {
+          const qCnt = a.questionCount || 10;
+          const rCnt = (a.records || []).length;
+          return `<option value="${a.id}" ${a.id === active.id ? 'selected' : ''}>งานที่ ${idx + 1}: ${esc(a.examTitle)} (${qCnt} ข้อ • ตรวจแล้ว ${rCnt} คน)</option>`;
+        })
+        .join('');
+    }
+
+    function switchAssignment(asgId) {
+      appStore.activeAssignmentId = asgId;
+      saveStore();
+      resetScanWorkspace();
+      renderEntireWorkspace();
+      const asg = getActiveAssignment();
+      showToast(`สลับไปยัง "${asg.examTitle}" เรียบร้อย`, 'info');
+    }
+
+    function openAssignmentModal(mode) {
+      asgModalMode = mode;
+      const modal = document.getElementById('modal-assignment');
+      const titleEl = document.getElementById('asg-modal-title');
+      const nameInp = document.getElementById('asg-inp-name');
+      const newFields = document.getElementById('asg-new-fields');
+
+      if (mode === 'rename') {
+        const cur = getActiveAssignment();
+        titleEl.textContent = 'เปลี่ยนชื่องาน / ชุดข้อสอบ';
+        nameInp.value = cur.examTitle;
+        newFields.classList.add('hidden');
+      } else {
+        titleEl.textContent = 'สร้างงาน / ชุดข้อสอบใหม่';
+        nameInp.value = '';
+        document.getElementById('asg-inp-subj').value = getActiveAssignment().subject || 'คณิตศาสตร์';
+        document.getElementById('asg-inp-qcount').value = 10;
+        newFields.classList.remove('hidden');
+      }
+      modal.classList.remove('hidden');
+      setTimeout(() => nameInp.focus(), 50);
+    }
+
+    function closeAssignmentModal() {
+      document.getElementById('modal-assignment').classList.add('hidden');
+    }
+
+    function submitAssignmentModal(e) {
+      e.preventDefault();
+      const nameVal = document.getElementById('asg-inp-name').value.trim();
+      if (!nameVal) return;
+
+      if (asgModalMode === 'rename') {
+        const cur = getActiveAssignment();
+        cur.examTitle = nameVal;
+        cur.updatedAt = Date.now();
+        saveStore();
+        renderEntireWorkspace();
+        closeAssignmentModal();
+        showToast('เปลี่ยนชื่องานเรียบร้อยแล้ว', 'success');
+      } else {
+        const subjVal = document.getElementById('asg-inp-subj').value.trim() || 'คณิตศาสตร์';
+        const qVal = parseInt(document.getElementById('asg-inp-qcount').value, 10) || 10;
+        const created = createDefaultAssignment(nameVal, subjVal, qVal);
+        appStore.assignments.push(created);
+        appStore.activeAssignmentId = created.id;
+        saveStore();
+        resetScanWorkspace();
+        renderEntireWorkspace();
+        closeAssignmentModal();
+        showToast(`สร้างงานใหม่ "${nameVal}" เรียบร้อยแล้ว`, 'success');
+      }
+    }
+
+    function duplicateCurrentAssignment() {
+      const cur = getActiveAssignment();
+      const copy = JSON.parse(JSON.stringify(cur));
+      copy.id = 'asg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+      copy.examTitle = `${cur.examTitle} (สำเนา)`;
+      copy.records = [];
+      copy.updatedAt = Date.now();
+
+      appStore.assignments.push(copy);
+      appStore.activeAssignmentId = copy.id;
+      saveStore();
+      resetScanWorkspace();
+      renderEntireWorkspace();
+      showToast(`คัดลอกเป็น "${copy.examTitle}" เรียบร้อย (คงเฉลยเดิมไว้ครบ)`, 'success');
+    }
+
+    function deleteCurrentAssignment() {
+      if (appStore.assignments.length <= 1) {
+        showToast('ต้องมีงานเหลืออย่างน้อย 1 งานในระบบ', 'error');
+        return;
+      }
+      if (!confirmDeleteAsgFlag) {
+        confirmDeleteAsgFlag = true;
+        showToast('กดปุ่ม "ลบงาน" อีกครั้งภายใน 4 วินาทีเพื่อยืนยันการลบ', 'error');
+        setTimeout(() => {
+          confirmDeleteAsgFlag = false;
+        }, 4000);
+        return;
+      }
+      confirmDeleteAsgFlag = false;
+      const curId = appStore.activeAssignmentId;
+      appStore.assignments = appStore.assignments.filter((a) => a.id !== curId);
+      appStore.activeAssignmentId = appStore.assignments[0].id;
+      saveStore();
+      resetScanWorkspace();
+      renderEntireWorkspace();
+      showToast('ลบงานเรียบร้อยแล้ว', 'info');
+    }
+
+    // =========================================================================
+    // 5. การตั้งค่า Gemini API Key (สำหรับเปิดกล้องสแกนบนเว็บจริง)
+    // =========================================================================
+    function renderApiKeyStatus() {
+      const dot = document.getElementById('api-key-status-dot');
+      const txt = document.getElementById('api-key-status-text');
+      const inp = document.getElementById('inp-gemini-api-key');
+      const panel = document.getElementById('api-key-panel-body');
+
+      if (!dot || !txt || !inp) return;
+      inp.value = appStore.geminiApiKey || '';
+
+      if (appStore.geminiApiKey && appStore.geminiApiKey.trim().length > 10) {
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0';
+        const masked = appStore.geminiApiKey.slice(0, 6) + '••••••' + appStore.geminiApiKey.slice(-4);
+        txt.textContent = `พร้อมใช้งานกล้องสแกน AI (บันทึก API Key แล้ว: ${masked})`;
+        panel.classList.add('hidden');
+      } else {
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0';
+        txt.textContent = 'ยังไม่ได้ใส่ Gemini API Key (ใส่ 1 ครั้งเพื่อเปิดกล้องตรวจบนเว็บจริง)';
+        panel.classList.remove('hidden');
+      }
+    }
+
+    function toggleApiKeyPanel() {
+      document.getElementById('api-key-panel-body').classList.toggle('hidden');
+    }
+
+    function toggleApiKeyReveal() {
+      const inp = document.getElementById('inp-gemini-api-key');
+      const btn = document.getElementById('btn-reveal-api-key');
+      if (inp.type === 'password') {
+        inp.type = 'text';
+        btn.textContent = 'ซ่อน';
+      } else {
+        inp.type = 'password';
+        btn.textContent = 'แสดง';
+      }
+    }
+
+    function saveGeminiApiKey() {
+      const val = document.getElementById('inp-gemini-api-key').value.trim();
+      appStore.geminiApiKey = val;
+      saveStore();
+      renderApiKeyStatus();
+      if (val) {
+        showToast('บันทึก Gemini API Key ลงในเครื่องเรียบร้อยแล้ว!', 'success');
+      } else {
+        showToast('ล้างค่า Gemini API Key แล้ว', 'info');
+      }
+    }
+
+    async function testGeminiApiKey() {
+      const key = document.getElementById('inp-gemini-api-key').value.trim();
+      if (!key) {
+        showToast('กรุณาวาง Gemini API Key ก่อนกดทดสอบ', 'error');
+        return;
+      }
+      showToast('กำลังทดสอบการเชื่อมต่อกับ Google Gemini AI...', 'info');
+      try {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`;
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: 'ตอบคำว่า OK' }] }]
+          })
+        });
+        if (res.ok) {
+          appStore.geminiApiKey = key;
+          saveStore();
+          renderApiKeyStatus();
+          showToast('ทดสอบสำเร็จ! API Key ใช้งานได้และบันทึกให้เรียบร้อย', 'success');
+        } else {
+          const errData = await res.json().catch(() => ({}));
+          const msg = errData?.error?.message || `รหัสข้อผิดพลาด HTTP ${res.status}`;
+          showToast(`คีย์ไม่ถูกต้องหรือยังใช้งานไม่ได้: ${msg}`, 'error');
+        }
+      } catch (err) {
+        showToast('ไม่สามารถเชื่อมต่ออินเทอร์เน็ตเพื่อทดสอบคีย์ได้', 'error');
+      }
+    }
+
+    // =========================================================================
+    // 6. แท็บ 2: ตั้งค่าข้อ & เฉลย (เสถียร ไม่รีเซ็ตเฉลยเดิม)
+    // =========================================================================
+    function syncAnswerKeyLength(asg) {
+      const n = Math.max(1, Math.min(100, parseInt(asg.questionCount, 10) || 10));
+      asg.questionCount = n;
+      const valid = getActiveChoices();
+      const updated = [];
+      for (let i = 0; i < n; i++) {
+        const cur = asg.answerKey[i];
+        updated.push(cur && valid.includes(cur) ? cur : '');
+      }
+      asg.answerKey = updated;
+    }
+
+    function onConfigMetaChanged() {
+      const asg = getActiveAssignment();
+      asg.examTitle = document.getElementById('cfg-exam-title').value.trim() || 'แบบทดสอบปรนัย';
+      asg.subject = document.getElementById('cfg-subject').value.trim();
+      asg.gradeNote = document.getElementById('cfg-grade-note').value.trim();
+      asg.updatedAt = Date.now();
+      saveStore();
+      renderAssignmentSelector();
+      updateHeadersAndBadges();
+    }
+
+    function adjustQuestionCount(delta) {
+      const asg = getActiveAssignment();
+      setQuestionCount((parseInt(asg.questionCount, 10) || 10) + delta);
+    }
+
+    function setQuestionCount(raw) {
+      const asg = getActiveAssignment();
+      let n = parseInt(raw, 10);
+      if (isNaN(n)) n = 10;
+      n = Math.max(1, Math.min(100, n));
+      asg.questionCount = n;
+      syncAnswerKeyLength(asg);
+      asg.updatedAt = Date.now();
+
+      if (currentStudentAnswers.length !== n) {
+        currentStudentAnswers = Array.from({ length: n }, (_, i) => currentStudentAnswers[i] || '');
+      }
+
+      saveStore();
+      renderAssignmentSelector();
+      renderConfigTab();
+      updateHeadersAndBadges();
+      if (currentPhotoDataUrl) evaluateAndRenderScan();
+    }
+
+    function setChoiceFormat(count, lang) {
+      const asg = getActiveAssignment();
+      const oldChoices = getActiveChoices();
+      asg.choiceCount = count === 5 ? 5 : 4;
+      asg.choiceLang = lang === 'en' ? 'en' : 'th';
+      const newChoices = getActiveChoices();
+
+      asg.answerKey = asg.answerKey.map((ans) => {
+        const idx = oldChoices.indexOf(ans);
+        if (idx >= 0 && idx < newChoices.length) return newChoices[idx];
+        return newChoices.includes(ans) ? ans : '';
+      });
+      syncAnswerKeyLength(asg);
+      asg.updatedAt = Date.now();
+
+      saveStore();
+      renderConfigTab();
+      updateHeadersAndBadges();
+      if (currentPhotoDataUrl) evaluateAndRenderScan();
+    }
+
+    function setPointsPerQuestion(raw) {
+      const asg = getActiveAssignment();
+      let p = parseFloat(raw);
+      if (isNaN(p) || p <= 0) p = 1;
+      asg.pointsPerQuestion = p;
+      asg.updatedAt = Date.now();
+      saveStore();
+      renderConfigTab();
+      updateHeadersAndBadges();
+      if (currentPhotoDataUrl) evaluateAndRenderScan();
+    }
+
+    function toggleKeyChoice(qIdx, choiceChar) {
+      const asg = getActiveAssignment();
+      asg.answerKey[qIdx] = asg.answerKey[qIdx] === choiceChar ? '' : choiceChar;
+      asg.updatedAt = Date.now();
+      saveStore();
+      renderKeyGrid();
+      if (currentPhotoDataUrl) evaluateAndRenderScan();
+    }
+
+    function randomizeKey() {
+      const asg = getActiveAssignment();
+      const choices = getActiveChoices();
+      asg.answerKey = Array.from({ length: asg.questionCount }, () => choices[Math.floor(Math.random() * choices.length)]);
+      asg.updatedAt = Date.now();
+      saveStore();
+      renderKeyGrid();
+      if (currentPhotoDataUrl) evaluateAndRenderScan();
+      showToast('สุ่มเฉลยทดสอบครบทุกข้อแล้ว', 'success');
+    }
+
+    function clearKey() {
+      const asg = getActiveAssignment();
+      asg.answerKey = Array(asg.questionCount).fill('');
+      asg.updatedAt = Date.now();
+      saveStore();
+      renderKeyGrid();
+      if (currentPhotoDataUrl) evaluateAndRenderScan();
+      showToast('ล้างเฉลยทั้งหมดเรียบร้อย', 'info');
+    }
+
+    function applyBulkKey() {
+      const raw = (document.getElementById('inp-bulk-key').value || '').trim();
+      if (!raw) {
+        showToast('กรุณาพิมพ์ชุดเฉลยก่อน เช่น กขคงกขคง หรือ 1234', 'error');
+        return;
+      }
+      const asg = getActiveAssignment();
+      const choices = getActiveChoices();
+      const mNum = { '1': 0, '2': 1, '3': 2, '4': 3, '5': 4 };
+      const mTh = { 'ก': 0, 'ข': 1, 'ค': 2, 'ง': 3, 'จ': 4 };
+      const mEn = { 'A': 0, 'B': 1, 'C': 2, 'D': 3, 'E': 4 };
+
+      const chars = raw.replace(/[\s,.-]+/g, '').toUpperCase().split('');
+      let count = 0;
+      for (let i = 0; i < Math.min(chars.length, asg.questionCount); i++) {
+        const ch = chars[i];
+        let idx = -1;
+        if (ch in mNum) idx = mNum[ch];
+        else if (ch in mTh) idx = mTh[ch];
+        else if (ch in mEn) idx = mEn[ch];
+
+        if (idx >= 0 && idx < choices.length) {
+          asg.answerKey[i] = choices[idx];
+          count++;
+        }
+      }
+
+      if (count > 0) {
+        asg.updatedAt = Date.now();
+        saveStore();
+        renderKeyGrid();
+        if (currentPhotoDataUrl) evaluateAndRenderScan();
+        document.getElementById('inp-bulk-key').value = '';
+        showToast(`เติมเฉลยสำเร็จ ${count} ข้อ`, 'success');
+      } else {
+        showToast('ไม่พบรูปแบบตัวเลือกที่ตรงกัน', 'error');
+      }
+    }
+
+    function renderConfigTab() {
+      const asg = getActiveAssignment();
+      document.getElementById('cfg-exam-title').value = asg.examTitle;
+      document.getElementById('cfg-subject').value = asg.subject;
+      document.getElementById('cfg-grade-note').value = asg.gradeNote;
+      document.getElementById('cfg-qcount').value = asg.questionCount;
+      document.getElementById('cfg-pts').value = asg.pointsPerQuestion;
+      document.getElementById('cfg-total-pts').textContent = Number((asg.questionCount * asg.pointsPerQuestion).toFixed(2));
+
+      const modes = [
+        { id: 'btn-mode-4th', c: 4, l: 'th' },
+        { id: 'btn-mode-5th', c: 5, l: 'th' },
+        { id: 'btn-mode-4en', c: 4, l: 'en' },
+        { id: 'btn-mode-5en', c: 5, l: 'en' }
+      ];
+      modes.forEach((m) => {
+        const btn = document.getElementById(m.id);
+        if (!btn) return;
+        const active = asg.choiceCount === m.c && asg.choiceLang === m.l;
+        btn.className = active
+          ? 'py-2 px-2.5 rounded-xl border-2 border-navy-900 bg-navy-900 text-white font-extrabold text-xs transition cursor-pointer'
+          : 'py-2 px-2.5 rounded-xl border-2 border-navy-200 bg-white text-navy-800 font-bold text-xs hover:bg-navy-100 transition cursor-pointer';
+      });
+
+      renderKeyGrid();
+    }
+
+    function renderKeyGrid() {
+      const box = document.getElementById('key-grid-container');
+      if (!box) return;
+      const asg = getActiveAssignment();
+      const choices = getActiveChoices();
+      let filled = 0;
+
+      box.innerHTML = asg.answerKey
+        .map((ans, idx) => {
+          if (ans) filled++;
+          const bubbles = choices
+            .map(
+              (c) => `
+              <button type="button" onclick="toggleKeyChoice(${idx}, '${c}')" class="omr-bubble ${ans === c ? 'is-key' : ''}">
+                ${c}
+              </button>
+            `
+            )
+            .join('');
+          return `
+            <div class="flex items-center justify-between px-3.5 py-2.5 rounded-2xl border ${
+              ans ? 'bg-navy-50/90 border-navy-200' : 'bg-amber-50/40 border-amber-200/80'
+            }">
+              <span class="font-extrabold text-navy-950 text-sm w-12">ข้อ ${idx + 1}</span>
+              <div class="flex items-center gap-1.5">${bubbles}</div>
+            </div>
+          `;
+        })
+        .join('');
+
+      document.getElementById('key-progress-text').textContent = `${filled} / ${asg.questionCount}`;
+    }
+
+    // =========================================================================
+    // 7. แท็บ 3: กระดาษคำตอบ (มีช่องฝนเลขที่ 0-9) + ตัวอย่างฉบับเต็ม & เซฟ PNG
+    // =========================================================================
+    function getEffectiveColumns(asg) {
+      const pref = asg.sheetOptions.colLayout;
+      if (pref === '1' || pref === '2' || pref === '3') return parseInt(pref, 10);
+      if (asg.questionCount <= 15) return 1;
+      if (asg.questionCount <= 36) return 2;
+      return 3;
+    }
+
+    function onSheetOptChanged() {
+      const asg = getActiveAssignment();
+      asg.sheetOptions.headerText = document.getElementById('sh-title').value;
+      asg.sheetOptions.subjectText = document.getElementById('sh-subject').value;
+      asg.sheetOptions.rollDigits = parseInt(document.getElementById('sh-roll-digits').value, 10) || 0;
+      asg.sheetOptions.colLayout = document.getElementById('sh-cols').value;
+      asg.sheetOptions.showStudentLine = document.getElementById('sh-chk-student').checked;
+      asg.sheetOptions.showSubjectLine = document.getElementById('sh-chk-subject').checked;
+      asg.sheetOptions.showGuideBox = document.getElementById('sh-chk-guide').checked;
+      asg.sheetOptions.showScoreFooter = document.getElementById('sh-chk-footer').checked;
+      asg.updatedAt = Date.now();
+      saveStore();
+      renderSheetTabPreview();
+    }
+
+    function renderSheetTabPreview() {
+      const asg = getActiveAssignment();
+      const opt = asg.sheetOptions;
+
+      document.getElementById('sh-title').value = opt.headerText;
+      document.getElementById('sh-subject').value = opt.subjectText;
+      document.getElementById('sh-roll-digits').value = String(opt.rollDigits);
+      document.getElementById('sh-cols').value = opt.colLayout;
+      document.getElementById('sh-chk-student').checked = opt.showStudentLine;
+      document.getElementById('sh-chk-subject').checked = opt.showSubjectLine;
+      document.getElementById('sh-chk-guide').checked = opt.showGuideBox;
+      document.getElementById('sh-chk-footer').checked = opt.showScoreFooter;
+
+      const cols = getEffectiveColumns(asg);
+      const rollLabel = opt.rollDigits > 0 ? `ฝนเลขที่ ${opt.rollDigits} หลัก` : 'เขียนเลขที่';
+      document.getElementById('sh-dim-badge').textContent = `${asg.questionCount} ข้อ (${getActiveChoices().join(' ')}) • ${rollLabel} • ${cols} คอลัมน์`;
+
+      const canvas = generateAnswerSheetCanvas();
+      const dataUrl = canvas.toDataURL('image/png');
+      document.getElementById('img-sheet-live-preview').src = dataUrl;
+    }
+
+    function generateAnswerSheetCanvas() {
+      const asg = getActiveAssignment();
+      const opt = asg.sheetOptions;
+      const choices = getActiveChoices();
+      const qCount = asg.questionCount;
+      const cols = getEffectiveColumns(asg);
+      const rowsPerCol = Math.ceil(qCount / cols);
+      const rollDigits = opt.rollDigits > 0 ? opt.rollDigits : 0;
+
+      // ขนาดความกว้างของส่วนตารางคำตอบและส่วนฝนเลขที่
+      const padX = 44;
+      const singleAnswerTblW = cols === 1 ? 660 : cols === 2 ? 430 : 340;
+      const ansColGap = 24;
+      const answersAreaW = singleAnswerTblW * cols + ansColGap * (cols - 1);
+
+      const rollColW = 54;
+      const rollBoxW = rollDigits > 0 ? rollDigits * rollColW : 0;
+      const rollGap = rollDigits > 0 ? 28 : 0;
+
+      const totalContentW = rollBoxW + rollGap + answersAreaW;
+      const canvas = document.createElement('canvas');
+      canvas.width = totalContentW + padX * 2;
+
+      // คำนวณความสูงรวมของแผ่นกระดาษคำตอบ
+      let topH = 38;
+      if (opt.headerText.trim()) topH += 46;
+      if (opt.showStudentLine) topH += 44;
+      if (opt.showSubjectLine) topH += 44;
+      if (opt.showGuideBox) topH += 52;
+
+      const headerRowH = 52;
+      const ansRowH = 52;
+      const answersGridH = headerRowH + rowsPerCol * ansRowH;
+
+      // ความสูงของตารางฝนเลขที่ (หัวข้อ "เลขที่" + ช่องเขียนตัวเลข + 10 แถว 0-9)
+      const rollHeaderH = 44;
+      const rollWriteBoxH = 46;
+      const rollDigitRowH = 42;
+      const rollGridH = rollDigits > 0 ? rollHeaderH + rollWriteBoxH + 10 * rollDigitRowH : 0;
+
+      const mainBodyH = Math.max(answersGridH, rollGridH);
+      let totalH = topH + mainBodyH + 22;
+      if (opt.showScoreFooter) totalH += 56;
+      totalH += 22;
+
+      canvas.height = totalH;
+      const ctx = canvas.getContext('2d');
+
+      // พื้นหลังสีขาวล้วนและกรอบเส้นบางรอบใบฝนคำตอบ
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(14, 14, canvas.width - 28, canvas.height - 28);
+
+      let y = 38;
+
+      // 1. หัวข้อกระดาษคำตอบ
+      if (opt.headerText.trim()) {
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 29px Sarabun, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(opt.headerText.trim(), canvas.width / 2, y + 24);
+        y += 46;
+      }
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#0f172a';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2;
+
+      // 2. บรรทัด ชื่อ - นามสกุล / ชั้น (และเลขที่แบบเขียนหากปิดช่องฝนเลขที่)
+      if (opt.showStudentLine) {
+        ctx.font = 'bold 22px Sarabun, sans-serif';
+        ctx.fillText('ชื่อ - นามสกุล:', padX, y + 22);
+
+        if (rollDigits === 0) {
+          const noX = padX + totalContentW - 260;
+          const clsX = padX + totalContentW - 125;
+          ctx.beginPath();
+          ctx.moveTo(padX + 142, y + 26);
+          ctx.lineTo(noX - 12, y + 26);
+          ctx.stroke();
+
+          ctx.fillText('เลขที่:', noX, y + 22);
+          ctx.beginPath();
+          ctx.moveTo(noX + 60, y + 26);
+          ctx.lineTo(clsX - 12, y + 26);
+          ctx.stroke();
+
+          ctx.fillText('ชั้น:', clsX, y + 22);
+          ctx.beginPath();
+          ctx.moveTo(clsX + 40, y + 26);
+          ctx.lineTo(padX + totalContentW, y + 26);
+          ctx.stroke();
+        } else {
+          const clsX = padX + totalContentW - 165;
+          ctx.beginPath();
+          ctx.moveTo(padX + 142, y + 26);
+          ctx.lineTo(clsX - 14, y + 26);
+          ctx.stroke();
+
+          ctx.fillText('ชั้น:', clsX, y + 22);
+          ctx.beginPath();
+          ctx.moveTo(clsX + 42, y + 26);
+          ctx.lineTo(padX + totalContentW, y + 26);
+          ctx.stroke();
+        }
+        y += 44;
+      }
+
+      // 3. บรรทัด วิชา / วันที่
+      if (opt.showSubjectLine) {
+        ctx.font = 'bold 22px Sarabun, sans-serif';
+        ctx.fillText('วิชา:', padX, y + 22);
+        const dateX = padX + totalContentW - 260;
+
+        ctx.beginPath();
+        ctx.moveTo(padX + 50, y + 26);
+        ctx.lineTo(dateX - 14, y + 26);
+        ctx.stroke();
+
+        if (opt.subjectText.trim()) {
+          ctx.font = '600 21px Sarabun, sans-serif';
+          ctx.fillStyle = '#1e3a5f';
+          ctx.fillText(opt.subjectText.trim(), padX + 58, y + 20);
+          ctx.fillStyle = '#0f172a';
+          ctx.font = 'bold 22px Sarabun, sans-serif';
+        }
+
+        ctx.fillText('วันที่:', dateX, y + 22);
+        ctx.beginPath();
+        ctx.moveTo(dateX + 54, y + 26);
+        ctx.lineTo(padX + totalContentW, y + 26);
+        ctx.stroke();
+        y += 44;
+      }
+
+      // 4. กล่องตัวอย่างการระบาย
+      if (opt.showGuideBox) {
+        const boxW = 385;
+        const boxH = 40;
+        const boxX = padX + totalContentW - boxW;
+        const boxY = y + 4;
+
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(boxX, boxY, boxW, boxH, 8);
+        ctx.stroke();
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 18px Sarabun, sans-serif';
+        ctx.fillText('ตัวอย่างการระบาย:', boxX + 14, boxY + 26);
+
+        const cy = boxY + 20;
+        const c1 = boxX + 180;
+        ctx.beginPath();
+        ctx.arc(c1, cy, 10, 0, Math.PI * 2);
+        ctx.fillStyle = '#1e293b';
+        ctx.fill();
+        ctx.fillText('ถูก', c1 + 16, boxY + 26);
+
+        const c2 = boxX + 256;
+        ctx.beginPath();
+        ctx.arc(c2, cy, 10, 0, Math.PI * 2);
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(c2 - 9, cy - 9);
+        ctx.lineTo(c2 + 9, cy + 9);
+        ctx.moveTo(c2 + 9, cy - 9);
+        ctx.lineTo(c2 - 9, cy + 9);
+        ctx.stroke();
+
+        const c3 = boxX + 286;
+        ctx.beginPath();
+        ctx.arc(c3, cy, 10, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(c3 - 6, cy + 1);
+        ctx.lineTo(c3 - 1, cy + 6);
+        ctx.lineTo(c3 + 8, cy - 7);
+        ctx.stroke();
+
+        const c4 = boxX + 316;
+        ctx.beginPath();
+        ctx.arc(c4, cy, 10, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(c4, cy, 3.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillText('ผิด', c4 + 16, boxY + 26);
+
+        y += 52;
+      }
+
+      // 5. วาดส่วนฝน "เลขที่" (ด้านซ้าย) หากเปิดใช้งาน
+      if (rollDigits > 0) {
+        const rx = padX;
+        // หัวตาราง "เลขที่" สีกรมท่า
+        ctx.fillStyle = '#1e3a5f';
+        ctx.fillRect(rx, y, rollBoxW, rollHeaderH);
+        ctx.strokeStyle = '#1e3a5f';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(rx, y, rollBoxW, rollHeaderH);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 21px Sarabun, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('เลขที่', rx + rollBoxW / 2, y + rollHeaderH / 2 + 1);
+
+        // ช่องสี่เหลี่ยมสำหรับเขียนตัวเลขด้านบน
+        const writeY = y + rollHeaderH;
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(rx, writeY, rollBoxW, rollWriteBoxH);
+        for (let d = 1; d < rollDigits; d++) {
+          const lx = rx + d * rollColW;
+          ctx.beginPath();
+          ctx.moveTo(lx, writeY);
+          ctx.lineTo(lx, writeY + rollWriteBoxH);
+          ctx.stroke();
+        }
+
+        // กรอบวงกลม 0-9 สำหรับฝนเลขที่
+        const digitsStartY = writeY + rollWriteBoxH;
+        const digitsAreaH = 10 * rollDigitRowH;
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(rx, digitsStartY, rollBoxW, digitsAreaH);
+
+        for (let d = 1; d < rollDigits; d++) {
+          const lx = rx + d * rollColW;
+          ctx.strokeStyle = '#cbd5e1';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(lx, digitsStartY);
+          ctx.lineTo(lx, digitsStartY + digitsAreaH);
+          ctx.stroke();
+        }
+
+        for (let num = 0; num <= 9; num++) {
+          const rowCenterY = digitsStartY + num * rollDigitRowH + rollDigitRowH / 2;
+          for (let d = 0; d < rollDigits; d++) {
+            const colCenterX = rx + d * rollColW + rollColW / 2;
+            ctx.beginPath();
+            ctx.arc(colCenterX, rowCenterY, 15, 0, Math.PI * 2);
+            ctx.strokeStyle = '#1e293b';
+            ctx.lineWidth = 1.9;
+            ctx.stroke();
+
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold 17px Sarabun, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(String(num), colCenterX, rowCenterY + 1);
+          }
+        }
+      }
+
+      // 6. วาดตารางคำตอบ ข้อที่ 1 - N (ด้านขวา)
+      const ansStartX = padX + rollBoxW + rollGap;
+      const numColW = cols === 1 ? 120 : 84;
+      const optColW = (singleAnswerTblW - numColW) / choices.length;
+
+      for (let c = 0; c < cols; c++) {
+        const startQ = c * rowsPerCol + 1;
+        const endQ = Math.min(qCount, (c + 1) * rowsPerCol);
+        if (startQ > qCount) break;
+
+        const tx = ansStartX + c * (singleAnswerTblW + ansColGap);
+
+        // หัวตารางสีกรมท่า
+        ctx.fillStyle = '#1e3a5f';
+        ctx.fillRect(tx, y, singleAnswerTblW, headerRowH);
+        ctx.strokeStyle = '#1e3a5f';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(tx, y, singleAnswerTblW, headerRowH);
+
+        // เส้นคั่นแนวตั้งสีขาวในหัวตาราง
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        let dx = tx + numColW;
+        ctx.beginPath();
+        ctx.moveTo(dx, y + 2);
+        ctx.lineTo(dx, y + headerRowH - 2);
+        ctx.stroke();
+
+        for (let k = 0; k < choices.length - 1; k++) {
+          dx += optColW;
+          ctx.beginPath();
+          ctx.moveTo(dx, y + 2);
+          ctx.lineTo(dx, y + headerRowH - 2);
+          ctx.stroke();
+        }
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 23px Sarabun, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('ข้อที่', tx + numColW / 2, y + headerRowH / 2 + 1);
+        choices.forEach((ch, idx) => {
+          ctx.fillText(ch, tx + numColW + optColW * (idx + 0.5), y + headerRowH / 2 + 1);
+        });
+
+        // แถวคำตอบรายข้อ
+        for (let q = startQ; q <= endQ; q++) {
+          const rIdx = q - startQ;
+          const ry = y + headerRowH + rIdx * ansRowH;
+          const rowMidY = ry + ansRowH / 2;
+
+          ctx.strokeStyle = '#1e293b';
+          ctx.lineWidth = 1.8;
+          ctx.strokeRect(tx, ry, singleAnswerTblW, ansRowH);
+
+          let vx = tx + numColW;
+          ctx.beginPath();
+          ctx.moveTo(vx, ry);
+          ctx.lineTo(vx, ry + ansRowH);
+          ctx.stroke();
+
+          for (let k = 0; k < choices.length - 1; k++) {
+            vx += optColW;
+            ctx.beginPath();
+            ctx.moveTo(vx, ry);
+            ctx.lineTo(vx, ry + ansRowH);
+            ctx.stroke();
+          }
+
+          ctx.fillStyle = '#0f172a';
+          ctx.font = 'bold 22px Sarabun, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(String(q), tx + numColW / 2, rowMidY + 1);
+
+          choices.forEach((ch, idx) => {
+            const cx = tx + numColW + optColW * (idx + 0.5);
+
+            ctx.beginPath();
+            ctx.arc(cx, rowMidY, 17.5, 0, Math.PI * 2);
+            ctx.strokeStyle = '#1e293b';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold 19px Sarabun, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(ch, cx, rowMidY + 1);
+          });
+        }
+      }
+
+      // 7. ช่องสรุปคะแนนด้านล่างสุด (คำนวณเส้นแบ่งซ้าย-ขวาตามความกว้างจริงไม่ให้ล้นขอบ)
+      let footY = y + mainBodyH + 22;
+      if (opt.showScoreFooter) {
+        const maxPts = Number((asg.questionCount * asg.pointsPerQuestion).toFixed(2));
+        const footH = 48;
+        const footMidY = footY + footH / 2 + 1;
+
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(padX, footY, totalContentW, footH, 8);
+        ctx.stroke();
+
+        // เส้นแบ่งครึ่งกล่องระหว่างช่องคะแนนกับช่องลงชื่อผู้ตรวจ
+        const splitX = padX + Math.round(totalContentW * 0.46);
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(splitX, footY + 8);
+        ctx.lineTo(splitX, footY + footH - 8);
+        ctx.stroke();
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 19px Sarabun, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+
+        // ฝั่งซ้าย: คะแนนที่ได้
+        const leftStart = padX + 16;
+        const rightEndLeftBox = splitX - 14;
+        const suffixScore = `/ ${maxPts} คะแนน`;
+        const suffixScoreW = ctx.measureText(suffixScore).width;
+
+        ctx.fillText('คะแนนที่ได้:', leftStart, footMidY);
+        const labelScoreW = ctx.measureText('คะแนนที่ได้:').width;
+
+        ctx.textAlign = 'right';
+        ctx.fillText(suffixScore, rightEndLeftBox, footMidY);
+
+        const scoreLineStart = leftStart + labelScoreW + 8;
+        const scoreLineEnd = rightEndLeftBox - suffixScoreW - 8;
+        if (scoreLineEnd > scoreLineStart + 16) {
+          ctx.strokeStyle = '#1e293b';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(scoreLineStart, footMidY + 8);
+          ctx.lineTo(scoreLineEnd, footMidY + 8);
+          ctx.stroke();
+        }
+
+        // ฝั่งขวา: ลงชื่อผู้ตรวจ (ยืดเส้นตามพื้นที่ที่เหลือภายในกรอบ)
+        const signStart = splitX + 16;
+        const signEnd = padX + totalContentW - 18;
+        ctx.textAlign = 'left';
+        ctx.fillText('ลงชื่อผู้ตรวจ:', signStart, footMidY);
+        const labelSignW = ctx.measureText('ลงชื่อผู้ตรวจ:').width;
+
+        const signLineStart = signStart + labelSignW + 8;
+        if (signEnd > signLineStart + 20) {
+          ctx.strokeStyle = '#1e293b';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(signLineStart, footMidY + 8);
+          ctx.lineTo(signEnd, footMidY + 8);
+          ctx.stroke();
+        }
+      }
+
+      // คืนค่า textBaseline กลับเป็นค่ามาตรฐาน
+      ctx.textBaseline = 'alphabetic';
+
+      return canvas;
+    }
+
+    function openFullSheetPreviewModal() {
+      const asg = getActiveAssignment();
+      const canvas = generateAnswerSheetCanvas();
+      document.getElementById('img-full-sheet-modal').src = canvas.toDataURL('image/png');
+      document.getElementById('full-sheet-info-text').textContent = `ชุดข้อสอบ: ${asg.examTitle} (${asg.questionCount} ข้อ • ขนาดภาพ ${canvas.width}×${canvas.height} px)`;
+      document.getElementById('modal-full-sheet').classList.remove('hidden');
+    }
+
+    function closeFullSheetPreviewModal() {
+      document.getElementById('modal-full-sheet').classList.add('hidden');
+    }
+
+    function downloadSheetAsPNG() {
+      const asg = getActiveAssignment();
+      const canvas = generateAnswerSheetCanvas();
+      const link = document.createElement('a');
+      const safeName = asg.examTitle.replace(/[^\u0E00-\u0E7Fa-zA-Z0-9_-]+/g, '_');
+      link.download = `กระดาษคำตอบ_${safeName}_${asg.questionCount}ข้อ.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+      showToast('เซฟภาพกระดาษคำตอบ PNG ลงเครื่องเรียบร้อยแล้ว!', 'success');
+    }
+
+    function printSheetNow() {
+      const canvas = generateAnswerSheetCanvas();
+      const stage = document.getElementById('print-stage');
+      stage.innerHTML = `<div style="text-align:center; padding:12px;"><img src="${canvas.toDataURL('image/png')}" style="max-width:100%; height:auto; margin:0 auto;" /></div>`;
+      stage.classList.remove('hidden');
+      window.print();
+      stage.classList.add('hidden');
+    }
+
+    // =========================================================================
+    // 8. แท็บ 1: ถ่ายรูปตรวจข้อสอบด้วย AI Vision (อ่านเลขที่แบบฝน & คำตอบ)
+    // =========================================================================
+    function onTargetClassUpdated() {
+      appStore.targetGrade = document.getElementById('sel-target-grade').value;
+      appStore.targetRoom = document.getElementById('inp-target-room').value.trim();
+      const autoG = parseGradeFromText(appStore.targetRoom);
+      if (autoG && !appStore.targetGrade) {
+        appStore.targetGrade = autoG;
+        document.getElementById('sel-target-grade').value = autoG;
+      }
+      saveStore();
+    }
+
+    function onPhotoSelected(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = async () => {
+          const maxSide = 1400;
+          let w = img.width;
+          let h = img.height;
+          if (w > maxSide || h > maxSide) {
+            if (w > h) {
+              h = Math.round((h * maxSide) / w);
+              w = maxSide;
+            } else {
+              w = Math.round((w * maxSide) / h);
+              h = maxSide;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+
+          currentPhotoDataUrl = canvas.toDataURL('image/jpeg', 0.88);
+          document.getElementById('img-student-sheet').src = currentPhotoDataUrl;
+          document.getElementById('scan-empty-state').classList.add('hidden');
+          document.getElementById('scan-result-workspace').classList.remove('hidden');
+
+          await analyzePhotoWithGemini(currentPhotoDataUrl.split(',')[1]);
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+      event.target.value = '';
+    }
+
+    async function reAnalyzePhoto() {
+      if (!currentPhotoDataUrl) return;
+      await analyzePhotoWithGemini(currentPhotoDataUrl.split(',')[1]);
+    }
+
+    function resetScanWorkspace() {
+      const asg = getActiveAssignment();
+      currentPhotoDataUrl = null;
+      currentStudentAnswers = Array(asg.questionCount).fill('');
+      document.getElementById('scan-result-workspace').classList.add('hidden');
+      document.getElementById('scan-empty-state').classList.remove('hidden');
+      document.getElementById('ai-notes-banner').classList.add('hidden');
+      document.getElementById('res-stu-no').value = '';
+      document.getElementById('res-stu-name').value = '';
+      document.getElementById('res-stu-room').value = '';
+    }
+
+    async function callGeminiEndpoint(apiKey, payload) {
+      const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+      let lastErr = null;
+
+      for (const model of models) {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        let delay = 900;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            const res = await fetch(url, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload)
+            });
+            if (res.ok) return res;
+            if (res.status === 400 || res.status === 403) {
+              const errJson = await res.json().catch(() => ({}));
+              throw new Error(errJson?.error?.message || `HTTP ${res.status}`);
+            }
+            lastErr = new Error(`HTTP ${res.status}`);
+          } catch (err) {
+            lastErr = err;
+            if (String(err.message).includes('API key') || String(err.message).includes('403') || String(err.message).includes('400')) {
+              throw err;
+            }
+          }
+          await new Promise((r) => setTimeout(r, delay));
+          delay *= 2;
+        }
+      }
+      throw lastErr || new Error('AI request failed');
+    }
+
+    async function analyzePhotoWithGemini(base64Img) {
+      const asg = getActiveAssignment();
+      const choices = getActiveChoices();
+      const qCount = asg.questionCount;
+
+      const spinner = document.getElementById('scan-spinner-overlay');
+      const noteBanner = document.getElementById('ai-notes-banner');
+      const noteText = document.getElementById('ai-notes-content');
+
+      document.getElementById('scan-spinner-qcount').textContent = qCount;
+      spinner.classList.remove('hidden');
+      noteBanner.classList.add('hidden');
+
+      try {
+        const prompt = `คุณคือระบบตรวจกระดาษคำตอบปรนัยอัตโนมัติ (OMR AI Vision) จำนวน ${qCount} ข้อ ตัวเลือก (${choices.join(', ')})
+คำสั่งในการวิเคราะห์ภาพ:
+1. อ่าน "เลขที่" (studentNo): ตรวจสอบทั้งตารางฝนตัวเลข 0–9 ด้านซ้าย (หลักสิบและหลักหน่วย) และตัวเลขที่เขียนในช่องสี่เหลี่ยมด้านบน (เช่น ถ้าฝนหลักสิบเลข 0 และหลักหน่วยเลข 7 ให้ตอบ "7" หรือ "07")
+2. อ่าน "ชื่อ - นามสกุล" (studentName) และ "ชั้น/ห้อง" (studentClass เช่น ม.3/3 หรือ 1/2) จากส่วนหัวกระดาษคำตอบ (หากว่างให้ใส่ "")
+3. ตรวจรอยฝนคำตอบของนักเรียนตั้งแต่ข้อ 1 ถึงข้อ ${qCount} ในตารางตัวเลือก (${choices.join(' | ')}):
+   - ระวังอย่าสับสนกับตัวเลือกในโจทย์ข้อสอบที่พิมพ์อยู่ด้านบน ให้ตรวจเฉพาะวงกลมในตารางกระดาษคำตอบเท่านั้น
+   - ระบุตัวเลือกที่นักเรียนฝนทึบในแต่ละข้อ (หากข้อใดไม่ฝน หรือฝนซ้ำมากกว่า 1 ช่อง ให้ใส่ "")
+   - อาร์เรย์ answers ต้องมีจำนวน ${qCount} สมาชิก เรียงจากข้อ 1 ถึงข้อ ${qCount}
+4. สรุปข้อสังเกตสั้นๆ เป็นภาษาไทยใน notes`;
+
+        const payload = {
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                { text: prompt },
+                { inlineData: { mimeType: 'image/jpeg', data: base64Img } }
+              ]
+            }
+          ],
+          generationConfig: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: 'OBJECT',
+              properties: {
+                studentNo: { type: 'STRING' },
+                studentName: { type: 'STRING' },
+                studentClass: { type: 'STRING' },
+                answers: { type: 'ARRAY', items: { type: 'STRING' } },
+                notes: { type: 'STRING' }
+              },
+              required: ['studentNo', 'studentName', 'studentClass', 'answers', 'notes']
+            }
+          }
+        };
+
+        const apiKey = (appStore.geminiApiKey || '').trim();
+        const res = await callGeminiEndpoint(apiKey, payload);
+        const data = await res.json();
+        const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!rawJson) throw new Error('ไม่ได้รับผลลัพธ์จาก AI');
+
+        const parsed = JSON.parse(rawJson);
+        const cleanNo = (parsed.studentNo || '').trim().replace(/^0+(\d)/, '$1');
+        document.getElementById('res-stu-no').value = cleanNo;
+        document.getElementById('res-stu-name').value = (parsed.studentName || '').trim();
+
+        const rawCls = (parsed.studentClass || '').trim();
+        const detGrade = parseGradeFromText(rawCls) || appStore.targetGrade;
+        let roomText = rawCls || appStore.targetRoom;
+        if (roomText && /^[1-6]\//.test(roomText) && !roomText.startsWith('ม.')) {
+          roomText = 'ม.' + roomText;
+        }
+        if (!roomText && detGrade) roomText = detGrade;
+
+        document.getElementById('res-stu-grade').value = detGrade;
+        document.getElementById('res-stu-room').value = roomText;
+
+        const validSet = new Set(choices);
+        currentStudentAnswers = Array.from({ length: qCount }, (_, i) => {
+          const v = String(parsed.answers?.[i] || '').trim().toUpperCase();
+          return validSet.has(v) ? v : '';
+        });
+
+        if (parsed.notes) {
+          noteText.textContent = parsed.notes;
+          noteBanner.classList.remove('hidden');
+        }
+
+        evaluateAndRenderScan();
+        showToast('สแกนและตรวจคะแนนเสร็จเรียบร้อย!', 'success');
+      } catch (err) {
+        console.error('Scan error:', err);
+        currentStudentAnswers = Array(qCount).fill('');
+        evaluateAndRenderScan();
+        if (!appStore.geminiApiKey) {
+          document.getElementById('api-key-panel-body').classList.remove('hidden');
+          showToast('กรุณาใส่ Gemini API Key ด้านบนก่อนสแกน หรือแตะเลือกคำตอบด้วยตนเองด้านล่าง', 'error');
+        } else {
+          showToast(`ไม่สามารถอ่านภาพได้ (${err.message}) สามารถแตะแก้ไขรายข้อด้านล่างได้ทันที`, 'error');
+        }
+      } finally {
+        spinner.classList.add('hidden');
+      }
+    }
+
+    function runDemoScan() {
+      const asg = getActiveAssignment();
+      const canvas = generateAnswerSheetCanvas();
+      currentPhotoDataUrl = canvas.toDataURL('image/jpeg', 0.85);
+      document.getElementById('img-student-sheet').src = currentPhotoDataUrl;
+      document.getElementById('scan-empty-state').classList.add('hidden');
+      document.getElementById('scan-result-workspace').classList.remove('hidden');
+
+      const g = appStore.targetGrade || 'ม.3';
+      const r = appStore.targetRoom || `${g}/3`;
+      document.getElementById('res-stu-no').value = '12';
+      document.getElementById('res-stu-name').value = 'เด็กหญิงปภาวรินทร์ รักเรียน';
+      document.getElementById('res-stu-grade').value = g;
+      document.getElementById('res-stu-room').value = r;
+
+      const choices = getActiveChoices();
+      currentStudentAnswers = asg.answerKey.map((k, i) => {
+        const base = k || choices[i % choices.length];
+        if (i % 5 === 3) return choices[(choices.indexOf(base) + 1) % choices.length];
+        return base;
+      });
+
+      document.getElementById('ai-notes-content').textContent = 'โหมดทดลองจำลอง: อ่านเลขที่ 12 และตรวจครบทุกข้อ แตะวงกลมเพื่อแก้ไขได้ทันที';
+      document.getElementById('ai-notes-banner').classList.remove('hidden');
+      evaluateAndRenderScan();
+    }
+
+    function toggleStudentChoice(qIdx, ch) {
+      currentStudentAnswers[qIdx] = currentStudentAnswers[qIdx] === ch ? '' : ch;
+      evaluateAndRenderScan();
+    }
+
+    function evaluateAndRenderScan() {
+      const asg = getActiveAssignment();
+      const qCount = asg.questionCount;
+      const pts = asg.pointsPerQuestion;
+      const choices = getActiveChoices();
+
+      let okCnt = 0;
+      let badCnt = 0;
+      let emptyCnt = 0;
+
+      for (let i = 0; i < qCount; i++) {
+        const s = currentStudentAnswers[i] || '';
+        const k = asg.answerKey[i] || '';
+        if (!s) emptyCnt++;
+        else if (k && s === k) okCnt++;
+        else badCnt++;
+      }
+
+      const score = Number((okCnt * pts).toFixed(2));
+      const maxPts = Number((qCount * pts).toFixed(2));
+      const pct = maxPts > 0 ? Math.round((score / maxPts) * 100) : 0;
+
+      document.getElementById('res-score-num').textContent = score;
+      document.getElementById('res-score-max').textContent = maxPts;
+      document.getElementById('res-score-summary').textContent = `ถูก ${okCnt} ข้อ • ผิด ${badCnt} ข้อ • ไม่ได้ฝน ${emptyCnt} ข้อ`;
+      document.getElementById('res-score-pct').textContent = `${pct}%`;
+
+      const rowsBox = document.getElementById('scan-question-rows');
+      rowsBox.innerHTML = Array.from({ length: qCount }, (_, idx) => {
+        const s = currentStudentAnswers[idx] || '';
+        const k = asg.answerKey[idx] || '';
+        const isCorrect = s && k && s === k;
+        const isWrong = s && k && s !== k;
+
+        const bubbles = choices
+          .map((c) => {
+            let cls = 'omr-bubble ';
+            if (s === c) cls += isCorrect ? 'is-correct' : 'is-wrong';
+            else if (k === c && s !== k) cls += 'is-expected';
+            return `<button type="button" onclick="toggleStudentChoice(${idx}, '${c}')" class="${cls}">${c}</button>`;
+          })
+          .join('');
+
+        let statusBadge = `<span class="text-[11px] font-bold text-navy-400">ไม่ฝน</span>`;
+        if (!k) statusBadge = `<span class="text-[11px] font-bold text-amber-600">ยังไม่ตั้งเฉลย</span>`;
+        else if (isCorrect) statusBadge = `<span class="text-[11px] font-extrabold text-emerald-700">+${pts}</span>`;
+        else if (isWrong) statusBadge = `<span class="text-[11px] font-extrabold text-rose-600">เฉลย ${k}</span>`;
+
+        return `
+          <div class="px-4 py-2.5 flex items-center justify-between gap-2 ${isWrong ? 'bg-rose-50/40' : isCorrect ? 'bg-emerald-50/30' : ''}">
+            <div class="flex items-center gap-2.5">
+              <span class="w-8 text-xs font-extrabold text-navy-900">ข้อ ${idx + 1}</span>
+              <div class="flex items-center gap-1.5">${bubbles}</div>
+            </div>
+            <div class="text-right">${statusBadge}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function saveStudentResult(openCameraNext) {
+      const asg = getActiveAssignment();
+      const qCount = asg.questionCount;
+      const pts = asg.pointsPerQuestion;
+      let okCnt = 0;
+      for (let i = 0; i < qCount; i++) {
+        if (currentStudentAnswers[i] && currentStudentAnswers[i] === asg.answerKey[i]) okCnt++;
+      }
+
+      const score = Number((okCnt * pts).toFixed(2));
+      const maxScore = Number((qCount * pts).toFixed(2));
+      const noVal = document.getElementById('res-stu-no').value.trim() || String(asg.records.length + 1);
+      const nameVal = document.getElementById('res-stu-name').value.trim() || `นักเรียนเลขที่ ${noVal}`;
+      const rawRoom = document.getElementById('res-stu-room').value.trim();
+      const selGrade = document.getElementById('res-stu-grade').value || parseGradeFromText(rawRoom) || appStore.targetGrade;
+      const roomDisplay = formatRoomDisplay(selGrade, rawRoom || appStore.targetRoom);
+
+      const record = {
+        id: 'rec_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        studentNo: noVal,
+        studentName: nameVal,
+        gradeLevel: selGrade || '',
+        studentClass: roomDisplay,
+        score,
+        maxScore,
+        percent: maxScore > 0 ? Math.round((score / maxScore) * 100) : 0,
+        answers: [...currentStudentAnswers],
+        answerKeySnapshot: [...asg.answerKey],
+        timestamp: new Date().toLocaleString('th-TH', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }),
+        createdAtMs: Date.now()
+      };
+
+      asg.records.unshift(record);
+      asg.updatedAt = Date.now();
+      saveStore();
+      renderAssignmentSelector();
+      updateHeadersAndBadges();
+      renderRecentScores();
+      showToast(`บันทึกคะแนนเลขที่ ${noVal} ${nameVal} (${score}/${maxScore}) แล้ว`, 'success');
+
+      if (openCameraNext) {
+        resetScanWorkspace();
+        setTimeout(() => document.getElementById('cam-file-input').click(), 250);
+      }
+    }
+
+    // =========================================================================
+    // 9. แท็บ 4: คลังคะแนนแยกตามชั้น ม.1 – ม.6 & วิเคราะห์รายข้อ
+    // =========================================================================
+    function parseGradeFromText(txt) {
+      const s = String(txt || '').trim();
+      if (!s) return '';
+      const m = s.match(/ม\.?\s*([1-6])/);
+      if (m) return `ม.${m[1]}`;
+      const sl = s.match(/^([1-6])\s*\//);
+      if (sl) return `ม.${sl[1]}`;
+      return '';
+    }
+
+    function formatRoomDisplay(grade, room) {
+      const g = (grade || '').trim();
+      let r = (room || '').trim();
+      if (!g && !r) return '-';
+      if (r) {
+        if (/^[1-6]\//.test(r) && !r.startsWith('ม.')) r = 'ม.' + r;
+        return r;
+      }
+      return g;
+    }
+
+    function setGradeTab(grade) {
+      activeGradeTab = grade;
+      document.getElementById('sel-filter-room').value = '';
+      renderScoresTab();
+    }
+
+    function renderScoresTab() {
+      const asg = getActiveAssignment();
+      const records = asg.records || [];
+
+      const pillsBox = document.getElementById('grade-filter-pills');
+      if (pillsBox) {
+        pillsBox.innerHTML = GRADE_LIST.map((g) => {
+          const cnt =
+            g === 'ทั้งหมด'
+              ? records.length
+              : records.filter((r) => (r.gradeLevel || parseGradeFromText(r.studentClass)) === g).length;
+          const isAct = activeGradeTab === g;
+          return `
+            <button
+              type="button"
+              onclick="setGradeTab('${g}')"
+              class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition flex items-center gap-1.5 cursor-pointer ${
+                isAct ? 'bg-navy-900 text-white shadow-xs' : 'bg-navy-50 hover:bg-navy-100 text-navy-800 border border-navy-200'
+              }"
+            >
+              <span>${g}</span>
+              <span class="px-1.5 py-0.5 rounded-md text-[10px] ${isAct ? 'bg-amber-400 text-navy-950' : 'bg-white text-navy-700'}">${cnt}</span>
+            </button>
+          `;
+        }).join('');
+      }
+
+      document.getElementById('pill-grade-scope').textContent =
+        activeGradeTab === 'ทั้งหมด' ? 'กำลังแสดง: ทุกชั้นเรียน' : `กำลังแสดง: ชั้น ${activeGradeTab}`;
+
+      const gradeScoped =
+        activeGradeTab === 'ทั้งหมด'
+          ? records
+          : records.filter((r) => (r.gradeLevel || parseGradeFromText(r.studentClass)) === activeGradeTab);
+
+      const roomSel = document.getElementById('sel-filter-room');
+      const curRoom = roomSel.value;
+      const rooms = [...new Set(gradeScoped.map((r) => r.studentClass).filter((c) => c && c !== '-'))].sort();
+      roomSel.innerHTML =
+        `<option value="">ทุกห้องเรียน (${rooms.length} ห้อง)</option>` +
+        rooms.map((c) => `<option value="${esc(c)}" ${c === curRoom ? 'selected' : ''}>ห้อง ${esc(c)}</option>`).join('');
+
+      const kw = (document.getElementById('inp-search-stu').value || '').toLowerCase().trim();
+      const sortMode = document.getElementById('sel-sort-scores').value;
+
+      let filtered = gradeScoped.filter((r) => {
+        const matchRoom = !curRoom || r.studentClass === curRoom;
+        const matchKw =
+          !kw ||
+          r.studentName.toLowerCase().includes(kw) ||
+          String(r.studentNo).toLowerCase().includes(kw) ||
+          r.studentClass.toLowerCase().includes(kw);
+        return matchRoom && matchKw;
+      });
+
+      if (sortMode === 'roll') {
+        filtered = [...filtered].sort((a, b) => (parseInt(a.studentNo, 10) || 999) - (parseInt(b.studentNo, 10) || 999));
+      } else if (sortMode === 'score_desc') {
+        filtered = [...filtered].sort((a, b) => (b.score || 0) - (a.score || 0));
+      }
+
+      // KPIs
+      document.getElementById('kpi-count').textContent = filtered.length;
+      if (filtered.length === 0) {
+        document.getElementById('kpi-avg').textContent = '0.0';
+        document.getElementById('kpi-max').textContent = '0';
+        document.getElementById('kpi-min').textContent = '0';
+      } else {
+        const vals = filtered.map((r) => Number(r.score) || 0);
+        document.getElementById('kpi-avg').textContent = (vals.reduce((a, b) => a + b, 0) / filtered.length).toFixed(1);
+        document.getElementById('kpi-max').textContent = Math.max(...vals);
+        document.getElementById('kpi-min').textContent = Math.min(...vals);
+      }
+
+      // Item analysis
+      const grid = document.getElementById('item-analysis-grid');
+      grid.innerHTML = Array.from({ length: asg.questionCount }, (_, idx) => {
+        let total = 0;
+        let correct = 0;
+        filtered.forEach((rec) => {
+          if (idx < rec.answers.length) {
+            total++;
+            const k = rec.answerKeySnapshot?.[idx] || asg.answerKey[idx];
+            if (rec.answers[idx] && k && rec.answers[idx] === k) correct++;
+          }
+        });
+        const pct = total > 0 ? Math.round((correct / total) * 100) : 0;
+        const color = total === 0 ? 'bg-navy-200' : pct < 50 ? 'bg-rose-500' : pct < 75 ? 'bg-amber-500' : 'bg-emerald-500';
+        return `
+          <div class="p-2.5 rounded-2xl bg-navy-50 border border-navy-100">
+            <div class="flex items-center justify-between text-xs font-extrabold mb-1">
+              <span class="text-navy-700">ข้อ ${idx + 1}</span>
+              <span class="text-navy-950">${pct}%</span>
+            </div>
+            <div class="w-full h-2.5 bg-navy-200 rounded-full overflow-hidden">
+              <div class="h-full ${color} rounded-full" style="width:${pct}%"></div>
+            </div>
+            <div class="text-[10px] text-navy-500 mt-1 text-right">ถูก ${correct}/${total}</div>
+          </div>
+        `;
+      }).join('');
+
+      // Table rows
+      const tbody = document.getElementById('tbody-student-scores');
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7" class="py-8 text-center text-navy-400 font-semibold">ยังไม่มีข้อมูลคะแนนในงานและชั้นเรียนนี้</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered
+        .map(
+          (r) => `
+          <tr class="hover:bg-navy-50/70 transition">
+            <td class="py-3 px-4 font-extrabold text-navy-900">${esc(r.studentNo)}</td>
+            <td class="py-3 px-4 font-bold text-navy-950">${esc(r.studentName)}</td>
+            <td class="py-3 px-4"><span class="px-2 py-0.5 rounded-md bg-navy-100 text-navy-900 font-bold text-xs">${esc(r.studentClass)}</span></td>
+            <td class="py-3 px-4 text-center"><span class="px-2.5 py-1 rounded-lg bg-navy-900 text-white font-extrabold text-xs">${r.score} / ${r.maxScore}</span></td>
+            <td class="py-3 px-4 text-center font-bold ${r.percent >= 50 ? 'text-emerald-700' : 'text-rose-600'}">${r.percent}%</td>
+            <td class="py-3 px-4 text-xs text-navy-500">${esc(r.timestamp)}</td>
+            <td class="py-3 px-4 text-right space-x-2">
+              <button type="button" onclick="openStudentDetailModal('${r.id}')" class="px-2.5 py-1 rounded-lg bg-navy-100 hover:bg-navy-200 text-navy-900 text-xs font-bold cursor-pointer">ดูข้อ</button>
+              <button type="button" onclick="deleteStudentRecord('${r.id}')" class="px-2.5 py-1 rounded-lg text-rose-600 hover:bg-rose-50 text-xs font-bold cursor-pointer">ลบ</button>
+            </td>
+          </tr>
+        `
+        )
+        .join('');
+    }
+
+    function openStudentDetailModal(recId) {
+      const asg = getActiveAssignment();
+      const rec = (asg.records || []).find((r) => r.id === recId);
+      if (!rec) return;
+
+      document.getElementById('det-modal-title').textContent = `เลขที่ ${rec.studentNo} • ${rec.studentName} (${rec.studentClass})`;
+      document.getElementById('det-modal-sub').textContent = `คะแนน ${rec.score} / ${rec.maxScore} (${rec.percent}%) • ${rec.timestamp}`;
+      document.getElementById('det-modal-body').innerHTML = rec.answers
+        .map((ans, idx) => {
+          const key = rec.answerKeySnapshot?.[idx] || asg.answerKey[idx] || '-';
+          const ok = ans && ans === key;
+          return `
+            <div class="flex items-center justify-between px-3 py-2 rounded-xl border ${ok ? 'bg-emerald-50/70 border-emerald-200' : 'bg-rose-50/70 border-rose-200'}">
+              <span class="font-bold text-navy-900">ข้อที่ ${idx + 1}</span>
+              <span class="text-xs font-semibold">ตอบ: <strong class="text-sm">${ans || 'ไม่ฝน'}</strong> (เฉลย: <strong>${key}</strong>)</span>
+              <span class="text-xs font-extrabold ${ok ? 'text-emerald-700' : 'text-rose-700'}">${ok ? '✓ ถูก' : '✕ ผิด'}</span>
+            </div>
+          `;
+        })
+        .join('');
+      document.getElementById('modal-stu-detail').classList.remove('hidden');
+    }
+
+    function deleteStudentRecord(recId) {
+      const asg = getActiveAssignment();
+      asg.records = (asg.records || []).filter((r) => r.id !== recId);
+      asg.updatedAt = Date.now();
+      saveStore();
+      renderAssignmentSelector();
+      updateHeadersAndBadges();
+      renderRecentScores();
+      renderScoresTab();
+      showToast('ลบรายการคะแนนเรียบร้อย', 'info');
+    }
+
+    function clearAssignmentScores() {
+      const asg = getActiveAssignment();
+      if (!asg.records || asg.records.length === 0) return;
+      if (!confirmClearScoresFlag) {
+        confirmClearScoresFlag = true;
+        showToast('กดปุ่ม "ล้างคะแนนงานนี้" อีกครั้งภายใน 4 วินาทีเพื่อยืนยัน', 'error');
+        setTimeout(() => {
+          confirmClearScoresFlag = false;
+        }, 4000);
+        return;
+      }
+      confirmClearScoresFlag = false;
+      asg.records = [];
+      asg.updatedAt = Date.now();
+      saveStore();
+      renderAssignmentSelector();
+      updateHeadersAndBadges();
+      renderRecentScores();
+      renderScoresTab();
+      showToast('ล้างคะแนนทั้งหมดในงานนี้เรียบร้อย', 'success');
+    }
+
+    function exportScoresCSV() {
+      const asg = getActiveAssignment();
+      const records = asg.records || [];
+      const scoped =
+        activeGradeTab === 'ทั้งหมด'
+          ? records
+          : records.filter((r) => (r.gradeLevel || parseGradeFromText(r.studentClass)) === activeGradeTab);
+
+      if (scoped.length === 0) {
+        showToast('ยังไม่มีข้อมูลคะแนนสำหรับส่งออก', 'error');
+        return;
+      }
+
+      const qCount = asg.questionCount;
+      const qCols = Array.from({ length: qCount }, (_, i) => `ข้อ ${i + 1}`);
+      const headers = ['เลขที่', 'ชื่อ-นามสกุล', 'ระดับชั้น', 'ห้อง', 'งาน/แบบทดสอบ', 'คะแนนที่ได้', 'คะแนนเต็ม', 'ร้อยละ', 'เวลาตรวจ', ...qCols];
+
+      const sortedForCsv = [...scoped].sort((a, b) => (parseInt(a.studentNo, 10) || 999) - (parseInt(b.studentNo, 10) || 999));
+      const rows = sortedForCsv.map((r) => {
+        const aCols = Array.from({ length: qCount }, (_, i) => r.answers[i] || '-');
+        return [
+          r.studentNo,
+          r.studentName,
+          r.gradeLevel || parseGradeFromText(r.studentClass) || '-',
+          r.studentClass,
+          asg.examTitle,
+          r.score,
+          r.maxScore,
+          `${r.percent}%`,
+          r.timestamp,
+          ...aCols
+        ]
+          .map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`)
+          .join(',');
+      });
+
+      const suffix = activeGradeTab === 'ทั้งหมด' ? 'ทุกชั้น' : activeGradeTab;
+      const csv = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `คะแนน_${asg.examTitle.replace(/\s+/g, '_')}_${suffix}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(`ส่งออกไฟล์ Excel (.CSV) เรียบร้อยแล้ว`, 'success');
+    }
+
+    function exportAllBackupJSON() {
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        user: loggedInUser,
+        appStore
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `สำรองข้อมูลตรวจข้อสอบ_${loggedInUser}_${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('ดาวน์โหลดไฟล์สำรองข้อมูลทุกงาน (JSON) เรียบร้อย', 'success');
+    }
+
+    function importAllBackupJSON(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          if (parsed.appStore && Array.isArray(parsed.appStore.assignments) && parsed.appStore.assignments.length > 0) {
+            appStore = { ...appStore, ...parsed.appStore };
+            saveStore();
+            renderEntireWorkspace();
+            showToast('กู้คืนข้อมูลงานและคะแนนทั้งหมดสำเร็จ!', 'success');
+          } else {
+            showToast('รูปแบบไฟล์ JSON ไม่ถูกต้อง', 'error');
+          }
+        } catch (err) {
+          showToast('ไม่สามารถอ่านไฟล์ JSON ได้', 'error');
+        }
+      };
+      reader.readAsText(file);
+      event.target.value = '';
+    }
+
+    // =========================================================================
+    // 10. ระบบควบคุม UI ทั่วไปและเริ่มต้นแอปใน 0 วินาที
+    // =========================================================================
+    let toastTimer = null;
+    function showToast(msg, type = 'info') {
+      const box = document.getElementById('toast-box');
+      const inner = document.getElementById('toast-inner');
+      const text = document.getElementById('toast-text');
+      if (!box || !inner || !text) return;
+
+      text.textContent = msg;
+      inner.className = 'pointer-events-auto rounded-2xl px-4 py-3 shadow-xl border text-sm font-bold flex items-center justify-between gap-3 backdrop-blur-md ';
+      if (type === 'success') inner.className += 'bg-emerald-900/95 text-emerald-100 border-emerald-600';
+      else if (type === 'error') inner.className += 'bg-rose-900/95 text-rose-100 border-rose-600';
+      else inner.className += 'bg-navy-900/95 text-white border-navy-700';
+
+      box.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(hideToast, 4000);
+    }
+
+    function hideToast() {
+      document.getElementById('toast-box')?.classList.add('hidden');
+    }
+
+    function switchTab(tabName) {
+      ['scan', 'config', 'sheet', 'scores'].forEach((t) => {
+        const view = document.getElementById(`view-${t}`);
+        const dTab = document.getElementById(`dtab-${t}`);
+        const mTab = document.getElementById(`mtab-${t}`);
+        if (t === tabName) {
+          view?.classList.remove('hidden');
+          if (dTab) dTab.className = 'px-3.5 py-2 rounded-lg text-sm font-bold transition bg-white text-navy-950 shadow-xs cursor-pointer';
+          if (mTab) mTab.className = 'relative flex flex-col items-center justify-center py-1 rounded-xl text-amber-300 font-extrabold cursor-pointer';
+        } else {
+          view?.classList.add('hidden');
+          if (dTab) dTab.className = 'px-3.5 py-2 rounded-lg text-sm font-bold transition text-navy-200 hover:text-white cursor-pointer';
+          if (mTab) mTab.className = 'relative flex flex-col items-center justify-center py-1 rounded-xl text-navy-200 font-semibold cursor-pointer';
+        }
+      });
+
+      if (tabName === 'sheet') renderSheetTabPreview();
+      if (tabName === 'scores') renderScoresTab();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function updateHeadersAndBadges() {
+      const asg = getActiveAssignment();
+      const choices = getActiveChoices();
+      const maxPts = Number((asg.questionCount * asg.pointsPerQuestion).toFixed(2));
+      const recCnt = (asg.records || []).length;
+
+      document.getElementById('header-subtitle').textContent = `${asg.questionCount} ข้อ (${choices[0]}-${choices[choices.length - 1]}) • เต็ม ${maxPts} คะแนน • ตรวจแล้ว ${recCnt} คน`;
+      document.getElementById('dtab-score-count').textContent = recCnt;
+      document.getElementById('mtab-score-badge').textContent = recCnt;
+
+      document.getElementById('scan-exam-title').textContent = asg.examTitle;
+      document.getElementById('scan-exam-meta').textContent = `จำนวน ${asg.questionCount} ข้อ • ตัวเลือก ${choices.join(' ')} • คะแนนเต็ม ${maxPts} คะแนน`;
+
+      document.getElementById('sel-target-grade').value = appStore.targetGrade || '';
+      document.getElementById('inp-target-room').value = appStore.targetRoom || '';
+    }
+
+    function renderRecentScores() {
+      const box = document.getElementById('recent-scores-box');
+      if (!box) return;
+      const asg = getActiveAssignment();
+      const recs = asg.records || [];
+
+      if (recs.length === 0) {
+        box.innerHTML = `<p class="text-xs text-navy-400 text-center py-4">ยังไม่มีประวัติการตรวจในงานนี้ กดปุ่มถ่ายรูปด้านบนเพื่อเริ่มตรวจได้เลย</p>`;
+        return;
+      }
+
+      box.innerHTML = recs
+        .slice(0, 5)
+        .map(
+          (r) => `
+          <div class="flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-navy-50/80 border border-navy-100">
+            <div class="min-w-0">
+              <div class="font-bold text-navy-950 text-xs sm:text-sm truncate">
+                <span class="px-1.5 py-0.5 rounded bg-navy-200/70 text-navy-900 text-[11px] font-extrabold mr-1.5">เลขที่ ${esc(r.studentNo)}</span>${esc(r.studentName)}
+              </div>
+              <div class="text-[11px] text-navy-500 mt-0.5">
+                <span class="font-bold text-navy-700">${esc(r.studentClass)}</span> • ${esc(r.timestamp)}
+              </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="px-2.5 py-1 rounded-xl bg-navy-900 text-white font-extrabold text-xs">${r.score} / ${r.maxScore}</span>
+              <button type="button" onclick="openStudentDetailModal('${r.id}')" class="text-xs font-bold text-navy-800 hover:underline cursor-pointer">ดูข้อ</button>
+            </div>
+          </div>
+        `
+        )
+        .join('');
+    }
+
+    function esc(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function renderEntireWorkspace() {
+      const asg = getActiveAssignment();
+      currentStudentAnswers = Array(asg.questionCount).fill('');
+      renderAssignmentSelector();
+      renderApiKeyStatus();
+      updateHeadersAndBadges();
+      renderConfigTab();
+      renderSheetTabPreview();
+      renderRecentScores();
+      renderScoresTab();
+    }
+
+    // เริ่มต้นทำงานทันทีใน 0 วินาที
+    (function bootstrap() {
+      const remembered = localStorage.getItem(SESSION_KEY) || sessionStorage.getItem(SESSION_KEY);
+      if (remembered && remembered.toLowerCase() === CREDENTIALS.username.toLowerCase()) {
+        loggedInUser = CREDENTIALS.username;
+        enterWorkspace();
+      } else {
+        document.getElementById('login-username').value = CREDENTIALS.username;
+      }
+    })();
+  </script>
+</body>
+</html>

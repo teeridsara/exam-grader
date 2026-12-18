@@ -332,40 +332,61 @@
             <div class="text-xs text-navy-700 leading-relaxed bg-navy-50 p-3 rounded-xl border border-navy-100">
               <strong>วิธีขอรับ Gemini API Key ฟรี (ทำครั้งเดียว เครื่องจะจำค่าไว้ถาวร):</strong>
               1. เข้าเว็บ <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="underline font-bold text-navy-900">aistudio.google.com/apikey</a> แล้วล็อกอินบัญชี Google
-              2. กด <strong>Create API key</strong> แล้วคัดลอกรหัสที่ขึ้นต้นด้วย <code class="bg-white px-1 py-0.5 rounded border border-navy-200">AIzaSy...</code> มาวางด้านล่าง
+              2. กด <strong>Create API key</strong> แล้วคัดลอกรหัสที่ขึ้นต้นด้วย <code class="bg-white px-1 py-0.5 rounded border border-navy-200">AIzaSy...</code> หรือ <code class="bg-white px-1 py-0.5 rounded border border-navy-200">AQ....</code> มาวางด้านล่าง
             </div>
 
-            <div class="flex flex-col sm:flex-row gap-2">
-              <div class="relative flex-1">
-                <input
-                  id="inp-gemini-api-key"
-                  type="password"
-                  placeholder="วางรหัส Gemini API Key ที่นี่ (AIzaSy...)"
-                  class="w-full px-3.5 py-2.5 pr-16 rounded-xl border-2 border-navy-200 text-xs sm:text-sm font-bold text-navy-950 focus:outline-none focus:border-navy-900"
-                />
-                <button
-                  type="button"
-                  id="btn-reveal-api-key"
-                  onclick="toggleApiKeyReveal()"
-                  class="absolute right-2.5 top-1/2 -translate-y-1/2 px-2 py-1 rounded-lg text-xs font-bold text-navy-600 hover:bg-navy-100 cursor-pointer"
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+              <div class="sm:col-span-5">
+                <label class="block text-[11px] font-extrabold text-navy-800 mb-1">โมเดล AI (รองรับ Gemini 3.5 รุ่นล่าสุด)</label>
+                <select
+                  id="sel-gemini-model"
+                  onchange="saveGeminiModel()"
+                  class="w-full px-3 py-2.5 rounded-xl border-2 border-navy-200 bg-navy-50/40 text-xs sm:text-sm font-bold text-navy-950 focus:outline-none focus:border-navy-900 focus:bg-white cursor-pointer"
                 >
-                  แสดง
-                </button>
+                  <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (แนะนำ • เร็วและฟรี)</option>
+                  <option value="gemini-3.5-flash">Gemini 3.5 Flash (แม่นยำสูง)</option>
+                  <option value="gemini-3.5-pro">Gemini 3.5 Pro (วิเคราะห์ละเอียดสุด)</option>
+                  <option value="gemini-2.5-flash">Gemini 2.5 Flash (รุ่นสำรอง)</option>
+                </select>
               </div>
+              <div class="sm:col-span-7">
+                <label class="block text-[11px] font-extrabold text-navy-800 mb-1">รหัส Gemini API Key</label>
+                <div class="flex flex-col sm:flex-row gap-2">
+                  <div class="relative flex-1">
+                    <input
+                      id="inp-gemini-api-key"
+                      type="password"
+                      placeholder="วางรหัส AIzaSy... หรือ AQ...."
+                      class="w-full px-3.5 py-2.5 pr-16 rounded-xl border-2 border-navy-200 text-xs sm:text-sm font-bold text-navy-950 focus:outline-none focus:border-navy-900"
+                    />
+                    <button
+                      type="button"
+                      id="btn-reveal-api-key"
+                      onclick="toggleApiKeyReveal()"
+                      class="absolute right-2.5 top-1/2 -translate-y-1/2 px-2 py-1 rounded-lg text-xs font-bold text-navy-600 hover:bg-navy-100 cursor-pointer"
+                    >
+                      แสดง
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <span class="text-[11px] font-bold text-navy-600">รองรับคีย์ทั้งรูปแบบ <code class="bg-navy-50 px-1 py-0.5 rounded border border-navy-200">AIzaSy...</code> และ <code class="bg-navy-50 px-1 py-0.5 rounded border border-navy-200">AQ....</code></span>
               <div class="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onclick="saveGeminiApiKey()"
-                  class="px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs sm:text-sm font-extrabold transition cursor-pointer"
+                  class="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs sm:text-sm font-extrabold transition cursor-pointer"
                 >
-                  💾 บันทึก API Key
+                  💾 บันทึกการตั้งค่า AI
                 </button>
                 <button
                   type="button"
                   onclick="testGeminiApiKey()"
-                  class="px-3.5 py-2.5 rounded-xl bg-navy-100 hover:bg-navy-200 text-navy-900 text-xs sm:text-sm font-bold transition cursor-pointer"
+                  class="px-3.5 py-2 rounded-xl bg-navy-100 hover:bg-navy-200 text-navy-900 text-xs sm:text-sm font-bold transition cursor-pointer"
                 >
-                  🧪 ทดสอบคีย์
+                  🧪 ทดสอบเชื่อมต่อ
                 </button>
               </div>
             </div>
@@ -387,10 +408,27 @@
             <h2 id="scan-exam-title" class="text-lg sm:text-xl font-extrabold text-white">งานที่ 1: แบบทดสอบท้ายบทที่ 2 เรื่อง วงกลม</h2>
             <p id="scan-exam-meta" class="text-xs sm:text-sm text-navy-200 mt-0.5">จำนวน 10 ข้อ • ตัวเลือก ก ข ค ง • คะแนนเต็ม 10 คะแนน</p>
 
-            <!-- แถบเลือกชั้น/ห้องที่กำลังตรวจ -->
-            <div class="mt-4 p-3 rounded-2xl bg-navy-950/60 border border-navy-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <!-- แถบเลือกจำนวนข้อและชั้น/ห้องที่กำลังตรวจ -->
+            <div class="mt-4 p-3 rounded-2xl bg-navy-950/60 border border-navy-700 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
               <div class="flex flex-wrap items-center gap-2">
-                <span class="text-xs font-extrabold text-amber-200">🏫 ชั้น/ห้องที่กำลังตรวจ:</span>
+                <span class="text-xs font-extrabold text-amber-200">📝 จำนวนข้อ:</span>
+                <select
+                  id="sel-scan-qcount"
+                  onchange="setQuestionCount(this.value)"
+                  class="px-2.5 py-1.5 rounded-xl bg-navy-900 border border-navy-600 text-xs sm:text-sm font-bold text-white focus:outline-none focus:border-amber-300 cursor-pointer"
+                >
+                  <option value="10">10 ข้อ</option>
+                  <option value="15">15 ข้อ</option>
+                  <option value="20">20 ข้อ</option>
+                  <option value="25">25 ข้อ</option>
+                  <option value="30">30 ข้อ</option>
+                  <option value="40">40 ข้อ</option>
+                  <option value="50">50 ข้อ</option>
+                  <option value="60">60 ข้อ</option>
+                  <option value="80">80 ข้อ</option>
+                  <option value="100">100 ข้อ</option>
+                </select>
+                <span class="text-xs font-extrabold text-amber-200 ml-1">🏫 ชั้น/ห้องที่กำลังตรวจ:</span>
                 <select
                   id="sel-target-grade"
                   onchange="onTargetClassUpdated()"
@@ -1051,6 +1089,7 @@
     let loggedInUser = null;
     let appStore = {
       geminiApiKey: '',
+      geminiModel: 'gemini-3.5-flash-lite',
       activeAssignmentId: '',
       targetGrade: '',
       targetRoom: '',
@@ -1190,6 +1229,7 @@
           if (parsed && Array.isArray(parsed.assignments) && parsed.assignments.length > 0) {
             appStore = {
               geminiApiKey: parsed.geminiApiKey || '',
+              geminiModel: parsed.geminiModel || 'gemini-3.5-flash-lite',
               activeAssignmentId: parsed.activeAssignmentId || parsed.assignments[0].id,
               targetGrade: parsed.targetGrade || '',
               targetRoom: parsed.targetRoom || '',
@@ -1373,23 +1413,35 @@
     // =========================================================================
     // 5. การตั้งค่า Gemini API Key (สำหรับเปิดกล้องสแกนบนเว็บจริง)
     // =========================================================================
+    function saveGeminiModel() {
+      const sel = document.getElementById('sel-gemini-model');
+      if (!sel) return;
+      appStore.geminiModel = sel.value || 'gemini-3.5-flash-lite';
+      saveStore();
+      renderApiKeyStatus();
+      showToast(`เปลี่ยนโมเดล AI เป็น ${appStore.geminiModel} เรียบร้อย`, 'info');
+    }
+
     function renderApiKeyStatus() {
       const dot = document.getElementById('api-key-status-dot');
       const txt = document.getElementById('api-key-status-text');
       const inp = document.getElementById('inp-gemini-api-key');
+      const selModel = document.getElementById('sel-gemini-model');
       const panel = document.getElementById('api-key-panel-body');
 
       if (!dot || !txt || !inp) return;
       inp.value = appStore.geminiApiKey || '';
+      const activeModel = appStore.geminiModel || 'gemini-3.5-flash-lite';
+      if (selModel) selModel.value = activeModel;
 
       if (appStore.geminiApiKey && appStore.geminiApiKey.trim().length > 10) {
         dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0';
         const masked = appStore.geminiApiKey.slice(0, 6) + '••••••' + appStore.geminiApiKey.slice(-4);
-        txt.textContent = `พร้อมใช้งานกล้องสแกน AI (บันทึก API Key แล้ว: ${masked})`;
+        txt.textContent = `พร้อมใช้งาน AI (${activeModel}) • คีย์: ${masked}`;
         panel.classList.add('hidden');
       } else {
         dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0';
-        txt.textContent = 'ยังไม่ได้ใส่ Gemini API Key (ใส่ 1 ครั้งเพื่อเปิดกล้องตรวจบนเว็บจริง)';
+        txt.textContent = `ยังไม่ได้ใส่ Gemini API Key (${activeModel})`;
         panel.classList.remove('hidden');
       }
     }
@@ -1424,13 +1476,14 @@
 
     async function testGeminiApiKey() {
       const key = document.getElementById('inp-gemini-api-key').value.trim();
+      const selectedModel = document.getElementById('sel-gemini-model')?.value || appStore.geminiModel || 'gemini-3.5-flash-lite';
       if (!key) {
         showToast('กรุณาวาง Gemini API Key ก่อนกดทดสอบ', 'error');
         return;
       }
-      showToast('กำลังทดสอบการเชื่อมต่อกับ Google Gemini AI...', 'info');
+      showToast(`กำลังทดสอบเชื่อมต่อ ${selectedModel}...`, 'info');
       try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`;
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${selectedModel}:generateContent?key=${encodeURIComponent(key)}`;
         const res = await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -2247,7 +2300,8 @@
     }
 
     async function callGeminiEndpoint(apiKey, payload) {
-      const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+      const preferred = appStore.geminiModel || 'gemini-3.5-flash-lite';
+      const models = [...new Set([preferred, 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash'])];
       let lastErr = null;
 
       for (const model of models) {
@@ -2879,6 +2933,17 @@
       document.getElementById('scan-exam-title').textContent = asg.examTitle;
       document.getElementById('scan-exam-meta').textContent = `จำนวน ${asg.questionCount} ข้อ • ตัวเลือก ${choices.join(' ')} • คะแนนเต็ม ${maxPts} คะแนน`;
 
+      const scanQSel = document.getElementById('sel-scan-qcount');
+      if (scanQSel) {
+        const valStr = String(asg.questionCount);
+        if (!Array.from(scanQSel.options).some(o => o.value === valStr)) {
+          const opt = document.createElement('option');
+          opt.value = valStr;
+          opt.textContent = `${valStr} ข้อ`;
+          scanQSel.appendChild(opt);
+        }
+        scanQSel.value = valStr;
+      }
       document.getElementById('sel-target-grade').value = appStore.targetGrade || '';
       document.getElementById('inp-target-room').value = appStore.targetRoom || '';
     }
